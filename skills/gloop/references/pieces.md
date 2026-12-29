@@ -430,6 +430,11 @@ something guarded. It reads one command line and nothing else:
 - a command assembled at run time (a variable, string concatenation in inline code, an alias, a function);
 - a program that is not on the list, or a new subcommand of one that is;
 - a wildcard that happens to match a protected or credential file (`rm tools/gloop/g*`, `cat .e*`);
+- file names that reach a program through `xargs`. Input from a pipe is not read (`echo .env | xargs cat`); a
+  here-string or here-document fed to xargs is read in its plain forms only (its items appended, or put where
+  the `-I` mark stands), not with `-d`, `-n`/`-L` batches or an unusual mark. A guarded tool whose subcommand
+  comes from xargs is refused whatever the input is;
+- `>!` and `>>!` are refused outright, because zsh and bash disagree on which word is the file;
 - a credential file reached by another route than its name as an argument of a program that prints files:
   an input redirection into a program that is not on the list of file printers (`cat < .env` and `cat<.env`
   are read, but `tr a b < .env`, `sort < .env` and `while read l; do …; done < .env` are not), a brace expansion (`cat .{env,envrc}`), a wildcard, inline code
