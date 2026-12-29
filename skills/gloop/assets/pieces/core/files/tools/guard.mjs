@@ -367,7 +367,8 @@ export function split(command) {
       cur += command.slice(i, end + 1); i = end; continue;
     }
     const redirect = c === "&" && (command[i + 1] === ">" || command[i - 1] === ">" || command[i - 1] === "<");
-    if (c === ";" || c === "\n" || c === "|" || (c === "&" && !redirect)) {
+    const clobber = c === "|" && command[i - 1] === ">" && command[i + 1] !== "|";   // `>| file` writes the file; it is not a pipe
+    if (c === ";" || c === "\n" || (c === "|" && !clobber) || (c === "&" && !redirect)) {
       out.push({ text: cur, sep });
       cur = ""; sep = c;
       if ((c === "|" || c === "&") && command[i + 1] === c) { sep = c + c; i += 1; }
@@ -432,6 +433,7 @@ export function words(segment, bare = null) {
     // An unquoted < or > ends the word in front of it, as in a shell (`deploy>log` is `deploy` and `>log`),
     // unless that word is only the start of the operator itself: a file descriptor, `&`, or more of < and >.
     if ((c === ">" || c === "<") && (has || !/^(?:\d+|&)?[<>]*$/.test(cur))) { push(); cur = ""; has = false; first = null; }
+    if (c === "&" && segment[i + 1] === ">" && (has || cur)) { push(); cur = ""; has = false; first = null; }   // `deploy&>log`
     if (first === null) first = false;
     cur += c;
   }
@@ -783,12 +785,18 @@ function remoteDatabase(prog, args, localHosts, env = {}) {
   }
   return null;
 }
+// `cp -t <dir> a b`, `mv --target-directory=<dir> a`: the folder is named first and every other word is a source.
+function targetDir(args) {
+  let dir = null;
+  args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) dir = m[1]; else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) dir = args[k + 1]; else if (/^-t.+/.test(a)) dir = a.slice(2); });
+  return dir;
+}
 const CREDENTIAL = /(^|\/)\.env(\.(?!example$|sample$|template$)[^/]*)?$|\.(p8|p12|pem|jks|keystore|mobileprovision)$|(^|\/)key\.properties$|service-account[^/]*\.json$|(^|\/)\.dev\.vars$|(^|\/)\.npmrc$|(^|\/)\.appstoreconnect\/|(^|\/)\.playstore\/|(^|\/)\.play\/.*\.json$/;
 function credentialRead(prog, args, slug) {
   if (!READERS.has(prog)) return null;
   const own = slug ? new RegExp(`(^|/)\\.${slug.replace(/[^a-z0-9-]/g, "")}/`) : null;
   let files = args.filter((a) => !a.startsWith("-"));
-  if (prog === "cp") files = files.slice(0, -1);   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
+  if (prog === "cp") { const into = targetDir(args); files = into ? files.filter((x) => x !== into) : files.slice(0, -1); }   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
   const hit = files.find((a) => CREDENTIAL.test(a) || (own && own.test(a)));
   return hit ? `reads the credential file ${hit}` : null;
 }
@@ -982,9 +990,23 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       if (hit) return protectedBlock(hit);
     }
     // The program is read from the words it receives: a redirection may stand anywhere (`tool >log deploy`).
-    const wr = withoutRedirects(w, bare);
+    // A here-string stays in: it is the text a shell is given to run, and the readers below look for it.
+    const wr = [];
+    for (let k = 0; k < w.length; k += 1) {
+      const m = bare[k] ? w[k].match(/^(?:\d+|&)?(?:<<<|>>|>\||>&|<&|<>|>|<)(.*)$/s) : null;
+      if (!m || /^\d*<<</.test(w[k])) { wr.push(w[k]); continue; }
+      if (m[1] === "") k += 1;   // the target is the next word
+    }
+    // A file handed over on standard input (`cat < .env`, `cat<.env`, `$(<.env)`) is read like one named as an argument.
+    const inputs = [];
+    w.forEach((x, k) => { const m = bare[k] ? x.match(/^\d*<>?(?![<&])(.*)$/s) : null; if (m && (m[1] || w[k + 1])) inputs.push(m[1] || w[k + 1]); });
     const p = program(wr);
-    if (!p) { for (const x of w) if (ASSIGN.test(x)) setEnv(x); continue; }   // NAME=value alone: remembered for the rest of the line
+    if (!p) {
+      const cred = inputs.length ? credentialRead("cat", inputs, ctx.slug) : null;   // `$(<file)` prints the file with no program at all
+      if (cred) return block(seg, cred, "credential");
+      for (const x of w) if (ASSIGN.test(x)) setEnv(x);
+      continue;
+    }   // NAME=value alone: remembered for the rest of the line
     const { prog, args } = p;
     if (["export", "declare", "typeset", "readonly", "local"].includes(prog)) for (const x of args) if (ASSIGN.test(x)) setEnv(x);
     if ([...(p.assigns || []), ...(["export", "declare", "typeset", "readonly", "local", "env"].includes(prog) ? args : [])].some((x) => /^GLOOP_GO_(ID|KEY)=/.test(x))) return block(seg, "sets GLOOP_GO_ID or GLOOP_GO_KEY by hand. Only go.mjs sets them, for the one command it starts", "unreadable");
@@ -1074,11 +1096,11 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       // `dd of=<file>` names what it writes inside a word; `cp -t <dir> …` names the folder before the files.
       const ofs = prog === "dd" ? args.map((a) => /^of=(.+)$/s.exec(a)).filter(Boolean).map((m) => m[1]) : [];
       if (!hit) hit = ofs.find((x) => prot(x) || above(x));
-      let intoDir = null;
-      if (["cp", "mv", "ln", "install"].includes(prog)) args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) intoDir = m[1]; else if ((a === "-t" || a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) intoDir = args[k + 1]; else if (/^-t.+/.test(a)) intoDir = a.slice(2); });
+      const intoDir = ["cp", "mv", "ln", "install"].includes(prog) ? targetDir(args) : null;
+      const moved = intoDir ? plain.filter((x) => x !== intoDir) : plain.slice(0, -1);   // what a mv takes away
       if (!hit && intoDir) hit = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
       if (!hit && ["rm", "rmdir", "chmod", "chown", "unlink"].includes(prog)) hit = plain.find(above);
-      if (!hit && prog === "mv") hit = plain.slice(0, -1).find(above);
+      if (!hit && prog === "mv") hit = moved.find(above);
       if (!hit && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) {   // into a folder: the file lands under its own name
         const into = plain[plain.length - 1];
         hit = plain.slice(0, -1).map((src) => join(into, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
@@ -1089,7 +1111,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
         let d = null;
         const exactly = (path) => { const a = path && at(path); return Boolean(a) && sameFile(a, ctx.decisionsFile); };
         if (!d && ["rm", "unlink", "rmdir"].includes(prog)) d = plain.find(isIt);
-        if (!d && prog === "mv") d = plain.slice(0, -1).find(isIt);
+        if (!d && prog === "mv") d = moved.find(isIt);
         if (!d && (inPlace || ["tee", "truncate"].includes(prog))) d = plain.find(exactly);
         if (!d) d = ofs.find(exactly);
         if (!d && intoDir) d = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find(exactly);
@@ -1159,10 +1181,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
     if (http) return block(seg, http);
     const db = remoteDatabase(prog, args, ctx.localHosts || [], { ...st.env, ...Object.fromEntries((p.assigns || []).map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)])) });
     if (db) return block(seg, ctx.dockerHostUnset ? `${db}. If that host is this project's own test database, set \`dockerHost\` in gloop.local.json first (\`node tools/gloop/doctor.mjs\` names the keys that are missing); that host then counts as local` : db);
-    // A file handed to the program on standard input (`cat < .env`, `cat<.env`) is read like one named as an argument.
-    const inputs = [];
-    w.forEach((x, k) => { const m = bare[k] ? x.match(/^\d*<>?(?![<&])(.*)$/s) : null; if (m) inputs.push(m[1] || w[k + 1] || ""); });
-    const cred = credentialRead(prog, [...inputs.filter(Boolean), ...args], ctx.slug);
+    const cred = credentialRead(prog, [...inputs, ...args], ctx.slug);
     if (cred) return block(seg, cred, "credential");
 
     // Places where another command line hides: sh -c, here-strings, eval, a pipe into a shell, ssh, find -exec,

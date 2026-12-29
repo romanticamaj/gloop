@@ -249,8 +249,9 @@ async function checkLocal() {
 
 function checkMachine() {
   head("Machine");
-  // The floor: `doctor.minFreeGb` in gloop.config.json, else GLOOP_MIN_FREE_GB (the same variable the iOS scripts read), else 15.
-  const limits = { minFreeGb: Number(process.env.GLOOP_MIN_FREE_GB) > 0 ? Number(process.env.GLOOP_MIN_FREE_GB) : 15, maxLoadPerCpu: 1.5, ...(config.doctor || {}) };
+  // The floor: the variable GLOOP_MIN_FREE_GB for this run (the iOS scripts read the same one), else `doctor.minFreeGb` in gloop.config.json, else 15.
+  const limits = { minFreeGb: 15, maxLoadPerCpu: 1.5, ...(config.doctor || {}) };
+  if (Number(process.env.GLOOP_MIN_FREE_GB) > 0) limits.minFreeGb = Number(process.env.GLOOP_MIN_FREE_GB);
   const df = run("df", ["-Pk", root]);
   const kb = Number(((df.stdout || "").trim().split("\n").pop() || "").split(/\s+/)[3]);
   if (!Number.isFinite(kb)) line("machine", "warn", "free disk space could not be read");

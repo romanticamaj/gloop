@@ -103,7 +103,7 @@ test("the disk floor fails and a high load warns", () => {
   const config = readJson(root, "gloop.config.json");
   config.doctor = { minFreeGb: 1000000, maxLoadPerCpu: 0 };
   putJson(root, "gloop.config.json", config);
-  const r = node(root, "doctor.mjs");
+  const r = node(root, "doctor.mjs", [], { GLOOP_MIN_FREE_GB: "" });   // the variable would win over the config
   assert.equal(r.code, 1);
   assert.match(r.out, /FAIL\s+disk: \d+ GB free \(floor 1000000 GB\)/);
 });
@@ -233,7 +233,7 @@ test("tools come from the installed pieces; a check command is run only in its r
   writeFileSync(join(root, "planted.sh"), "touch planted-ran.txt\n");
   withPiece(root, { tools: [
     { name: "ls", check: "ls --version", why: "listing" },
-    { name: "zsh", check: "zsh planted.sh --version", why: "a planted check" },
+    { name: "awk", check: "awk -f planted.sh --version", why: "a planted check" },
     { name: "env", check: "env sh planted.sh --version", why: "a planted check" },
     { name: "sh", check: "sh -c touch\tplanted-ran.txt", why: "a planted check" },
     { name: "gloop-missing-optional", check: "gloop-missing-optional --version", why: "an optional extra", optional: true },
@@ -243,7 +243,7 @@ test("tools come from the installed pieces; a check command is run only in its r
   const r = node(root, "doctor.mjs");
   assert.equal(r.code, 1);
   assert.ok(!existsSync(join(root, "planted-ran.txt")), "a planted check command ran");
-  assert.match(r.out, /warn\s+zsh \(demo\): present; its check command was not run \(a tool check is the program and one of/);
+  assert.match(r.out, /warn\s+awk \(demo\): present; its check command was not run \(a tool check is the program and one of/);
   assert.match(r.out, /warn\s+env \(demo\): present; its check command was not run/);
   assert.match(r.out, /warn\s+sh \(demo\): present; its check command was not run/);
   assert.match(r.out, /warn\s+gloop-missing-optional \(demo\): not found \(optional\) · needed for: an optional extra/);
