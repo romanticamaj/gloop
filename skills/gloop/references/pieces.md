@@ -285,9 +285,9 @@ All scripts reject unknown flags with exit 2. A gate or script that cannot find 
   The date must be a real calendar date and not after today: a ruling line dated ahead, or with a date that
   does not exist, is refused and switches the ruling off until the owner corrects it.
   The guard refuses an Edit or Write that adds, changes or removes a line naming `webAutoRelease` there, and
-  the shell writes to that file that it can read (a redirect with a space in front, `tee`, `sed -i`, `cp`,
-  `mv`, `rm`), with the message "use the Edit or Write tool for this file". It does not read a redirect glued
-  to the word in front of it, inline code, `git apply` or `patch`. From then on a website release that passes
+  the shell writes to that file that it can read (a redirect, `tee`, `sed -i`, `cp`, `mv`, `rm`, `dd of=`),
+  with the message "use the Edit or Write tool for this file". It does not read inline code, `git apply` or
+  `patch`. From then on a website release that passes
   every mechanical check goes out without a prompt: the guard reads the key and the ruling line at hook time,
   lets the exact line
   `node tools/gloop/release-web.mjs release --expect <sha>` through and answers the harness `allow`. That line
@@ -424,17 +424,15 @@ something guarded. It reads one command line and nothing else:
   prompt was answered, so a process started earlier that waits for the ticket can run the line before the
   owner decides;
 - every precondition of an automatic website release, forged on purpose: the key `release.webAutoRelease`
-  rewritten by inline code, the ruling line written through a redirect glued to the word in front of it, a stamp
-  file written by hand. Each is a route the guard does not read, so switching auto-release on means trusting
+  rewritten by inline code, the ruling line written by inline code or `patch`, a stamp file written by hand. Each is a route the guard does not read, so switching auto-release on means trusting
   the agent; the boundary that still holds is branch protection on the production branch that the agent's
   login cannot bypass;
 - a command assembled at run time (a variable, string concatenation in inline code, an alias, a function);
 - a program that is not on the list, or a new subcommand of one that is;
-- a redirection glued to the word in front of it (`echo x>file`), and a wildcard that happens to match a
-  protected or credential file (`rm tools/gloop/g*`, `cat .e*`);
+- a wildcard that happens to match a protected or credential file (`rm tools/gloop/g*`, `cat .e*`);
 - a credential file reached by another route than its name as an argument of a program that prints files:
-  an input redirection (`cat < .env` is read, but `cat <.env`, `tr a b < .env`, `sort < .env` and
-  `while read l; do …; done < .env` are not), a brace expansion (`cat .{env,envrc}`), a wildcard, inline code
+  an input redirection into a program that is not on the list of file printers (`cat < .env` and `cat<.env`
+  are read, but `tr a b < .env`, `sort < .env` and `while read l; do …; done < .env` are not), a brace expansion (`cat .{env,envrc}`), a wildcard, inline code
   that opens it;
 - a protected file changed by a route that is not a plain write: `git checkout <rev> -- <file>`, `git rm`,
   inline code that writes the file, a ticket or a go entry written by hand;
@@ -477,7 +475,7 @@ tool), runs `guard.mjs`, and answers in the agent's form: exit 2 with the reason
 | Script | Use |
 |---|---|
 | `conf.mjs get [--local] <key>` · `conf.mjs final <key>` | Print one value from `gloop.config.json` or `gloop.local.json`. Exit 1 and the key's name when it is missing; `final` also exits 1 while the value is a placeholder. Use it in every bash script instead of a literal port or device name. |
-| `doctor.mjs [--allocate] [--probe] [--need <key>[,<key>…]] [--resume [--clean]] [--json]` | The tools each installed piece declares (and `config.tools`), local keys per piece with their shape, disk floor and load (`config.doctor`). A key only the owner writes (`dockerHost`) that is not there yet is a `todo` line naming the pending owner step, not a `FAIL`, and doctor exits 0; `--need <key>` says the key is needed now (a gate that uses it is about to run), and then a missing one fails. `--allocate` fills `local.allocate` keys with values not in use on the machine; run it after installing pieces. `--probe` resolves host keys and tries their port. `--resume` **reports** stale locks, orphaned processes, worktrees, this project's containers and the state of its own simulators and emulators; `--resume --clean` **removes** this project's stale locks, orphaned processes, labelled containers and worktrees that are merged, clean and nobody's. It never removes a device. Prints key names, never values. |
+| `doctor.mjs [--allocate] [--probe] [--need <key>[,<key>…]] [--resume [--clean]] [--json]` | The tools each installed piece declares (and `config.tools`), local keys per piece with their shape, disk floor and load (`config.doctor`). A key only the owner writes (`dockerHost`) that is not there yet is a `todo` line naming the pending owner step, not a `FAIL`, and doctor exits 0; `--need <key>` says the key is needed now (a gate that uses it is about to run), and then a missing one fails. `--allocate` fills `local.allocate` keys with values not in use on the machine; run it after installing pieces. `--probe` resolves host keys and tries their port. `--resume` **reports** stale locks, orphaned processes, worktrees, this project's containers and the state of its own simulators and emulators; `--resume --clean` **removes** this project's stale locks, orphaned processes, labelled containers and worktrees that are merged, clean and nobody's. It never removes a device. Prints key names, never values. The free-disk floor is `doctor.minFreeGb` in `gloop.config.json`, else the variable `GLOOP_MIN_FREE_GB`, else 15 GB. |
 | `worktree.mjs new <name> [--base <ref>] \| rm <name> [--force] \| list [--json] \| index \| prepare` | `list` prints each worktree's name, absolute path, branch and state. Worktrees in `.gloop/worktrees/<name>`, linked local files (`config.worktree.link`), hooks (`config.worktree.afterNew`, `beforeRm`), a per-worktree index for port offsets. `prepare` links the files and runs `afterNew` in a worktree another tool made. `rm` without `--force` and doctor's clean keep a worktree that is somebody's: an open phase in a run record (`.gloop/runs/<id>/record.json`) names it, a running process has its working directory inside it, or it has no commit yet and is less than a day old or of unknown age. What cannot be checked counts as in use. |
 | `commit-check.mjs [--base] [--head] [--pr-title] \| --message-file <f> \| --headers` | A `fix` commit or PR touches a test file, or carries `No-Test-Reason:`, or changes only files that select no gate, or is covered by a later commit that touches a test and carries `Covers-Fix: <sha>`. Test files start with `Protects: …` and a second comment line. Patterns: `config.tests`. The rule is `untestedFixes` in `lib.mjs`, shared with the release check. |
 | `setup.mjs list \| pending [<id>…] [--verify] \| done <id> [--date] [--note] \| add --json` | Owner steps in `docs/setup.md`. `list` and `pending` run nothing; they print each step's `verify` command. `pending <id>` shows only the named steps, so `pending <id> --verify` checks one step without running the others' commands (one of which asks the hosting service). `pending --verify` prints each command, then runs the allowed ones without a shell (20 s limit, output discarded) and shows a passing one as "VERIFIED, not yet marked done". It ends with one result line per step checked, `verify <id>: verified …`, `not verified (<why>)` or `no read-only check exists for this step`. It never marks a step: `done <id>` is run when the owner confirms. `add` refuses a step whose verify command would be refused. |

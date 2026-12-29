@@ -65,7 +65,7 @@ This copies the three skill folders into the agent's skills directory.
 Then say what you want: "start a new app with a backend and a website", "build the next feature",
 "is it safe to release?".
 
-Requirements: Node 20 or newer, git, bash. macOS for the iOS, store and nightly pieces.
+Requirements: Node 20 or newer (22.18 or newer for the `backend` piece's function tests), git, bash. macOS for the iOS, store and nightly pieces.
 
 ## What each agent gets
 

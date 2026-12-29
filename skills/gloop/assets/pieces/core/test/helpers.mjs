@@ -17,7 +17,7 @@ export function tempDir(prefix = "gloop-test-") {
 }
 // Every test gets its own lock directory so nothing touches the machine-wide one.
 export const LOCKS = tempDir("gloop-locks-");
-export const ENV = { ...process.env, GLOOP_LOCK_DIR: LOCKS, GLOOP_WATCH_POLL: "1", GLOOP_LOCK_POLL: "1", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" };
+export const ENV = { ...process.env, GLOOP_MIN_FREE_GB: "1", GLOOP_LOCK_DIR: LOCKS, GLOOP_WATCH_POLL: "1", GLOOP_LOCK_POLL: "1", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" };
 delete ENV.GLOOP_HELD_LOCKS; delete ENV.GLOOP_ROOT; delete ENV.GLOOP_SLUG; delete ENV.NODE_TEST_CONTEXT; delete ENV.GLOOP_GO_ID; delete ENV.GLOOP_GO_KEY;
 
 export function run(cmd, args, opts = {}) {

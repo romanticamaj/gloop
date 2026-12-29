@@ -51,7 +51,7 @@ npx skills add romanticamaj/gloop
 
 然後直接說你要什麼：「開新專案，要有 App、後端和網站」、「做下一個功能」、「可以上線了嗎」。
 
-需求：Node 20 以上、git、bash。iOS、上架和夜間檢查這幾個零件需要 macOS。
+需求：Node 20 以上（`backend` 零件的函式測試需要 22.18 以上）、git、bash。iOS、上架和夜間檢查這幾個零件需要 macOS。
 
 ## 各 agent 拿到什麼
 

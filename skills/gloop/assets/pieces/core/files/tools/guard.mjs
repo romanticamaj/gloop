@@ -429,6 +429,9 @@ export function words(segment, bare = null) {
     if (c === "'" || c === '"') { quote = c; has = true; if (first === null) first = true; continue; }
     if (c === "\\") { cur += segment[i += 1] || ""; has = true; if (first === null) first = true; continue; }
     if (/\s/.test(c)) { if (has || cur) push(); cur = ""; has = false; first = null; continue; }
+    // An unquoted < or > ends the word in front of it, as in a shell (`deploy>log` is `deploy` and `>log`),
+    // unless that word is only the start of the operator itself: a file descriptor, `&`, or more of < and >.
+    if ((c === ">" || c === "<") && (has || !/^(?:\d+|&)?[<>]*$/.test(cur))) { push(); cur = ""; has = false; first = null; }
     if (first === null) first = false;
     cur += c;
   }
@@ -792,7 +795,7 @@ function credentialRead(prog, args, slug) {
 // Redirect targets of a segment: `> f`, `>> f`, `2> f`, `>| f`, `&> f`.
 function redirectTargets(w) {
   const out = [];
-  w.forEach((x, i) => { const m = x.match(/^(?:\d|&)?>>?\|?(.*)$/); if (m) out.push(m[1] || w[i + 1] || ""); });
+  w.forEach((x, i) => { const m = x.match(/^(?:\d+|&)?(?:<>|>>?\|?)(.*)$/); if (m) out.push(m[1] && m[1] !== "&" ? m[1] : w[i + 1] || ""); });
   return out.filter(Boolean);
 }
 
@@ -971,13 +974,16 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
     // A redirection is opened by the shell whatever the program is, and before it runs (`cd x > file` empties the
     // file), so its target is checked here, once per segment, before anything below goes on to the next segment.
     if (ctx.protectedFiles && ctx.protectedFiles.length) {
-      const targets = redirectTargets(w);
+      // `>&file` writes the file too; `>&2` and `>&-` name a descriptor and are left as they are.
+      const targets = redirectTargets(w).map((t) => (/^&(?:\d+|-)$/.test(t) ? t : t.replace(/^&/, "")));
       const d = ctx.decisionsFile ? targets.find(isIt) : null;
       if (d) return decisionsBlock(d);
       const hit = targets.find((t) => prot(t) || above(t));
       if (hit) return protectedBlock(hit);
     }
-    const p = program(w);
+    // The program is read from the words it receives: a redirection may stand anywhere (`tool >log deploy`).
+    const wr = withoutRedirects(w, bare);
+    const p = program(wr);
     if (!p) { for (const x of w) if (ASSIGN.test(x)) setEnv(x); continue; }   // NAME=value alone: remembered for the rest of the line
     const { prog, args } = p;
     if (["export", "declare", "typeset", "readonly", "local"].includes(prog)) for (const x of args) if (ASSIGN.test(x)) setEnv(x);
@@ -1065,6 +1071,12 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       const inPlace = (prog === "sed" || prog === "perl") && args.some((a) => /^-[a-zA-Z]*i/.test(a));
       let hit = null;
       if (WRITERS.has(prog) || inPlace) hit = plain.find(prot);
+      // `dd of=<file>` names what it writes inside a word; `cp -t <dir> …` names the folder before the files.
+      const ofs = prog === "dd" ? args.map((a) => /^of=(.+)$/s.exec(a)).filter(Boolean).map((m) => m[1]) : [];
+      if (!hit) hit = ofs.find((x) => prot(x) || above(x));
+      let intoDir = null;
+      if (["cp", "mv", "ln", "install"].includes(prog)) args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) intoDir = m[1]; else if ((a === "-t" || a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) intoDir = args[k + 1]; else if (/^-t.+/.test(a)) intoDir = a.slice(2); });
+      if (!hit && intoDir) hit = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
       if (!hit && ["rm", "rmdir", "chmod", "chown", "unlink"].includes(prog)) hit = plain.find(above);
       if (!hit && prog === "mv") hit = plain.slice(0, -1).find(above);
       if (!hit && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) {   // into a folder: the file lands under its own name
@@ -1079,6 +1091,8 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
         if (!d && ["rm", "unlink", "rmdir"].includes(prog)) d = plain.find(isIt);
         if (!d && prog === "mv") d = plain.slice(0, -1).find(isIt);
         if (!d && (inPlace || ["tee", "truncate"].includes(prog))) d = plain.find(exactly);
+        if (!d) d = ofs.find(exactly);
+        if (!d && intoDir) d = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find(exactly);
         if (!d && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) d = [plain[plain.length - 1], ...plain.slice(0, -1).map((src) => join(plain[plain.length - 1], basename(src.replace(/\/+$/, ""))))].find((x) => { const a = at(x); return Boolean(a) && sameFile(a, ctx.decisionsFile); });
         if (d) return decisionsBlock(d);
       }
@@ -1090,7 +1104,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
     if (prog === "git" || ruleTools.has(prog)) {
       let mark = null;
       if (p.via.includes("xargs")) { const k = w.findIndex((x) => /^(?:-[IJ]|--replace(?:=|$))/.test(x)); mark = k < 0 ? "{}" : /^-[IJ]./.test(w[k]) ? w[k].slice(2) : w[k].startsWith("--replace=") ? w[k].slice(10) : w[k] === "--replace" ? "{}" : w[k + 1] || "{}"; }
-      const written = args.map((a, k) => { const raw = w[w.length - args.length + k]; return raw !== undefined && trimEnds(raw) === a ? raw : a; });
+      const written = args.map((a, k) => { const raw = wr[wr.length - args.length + k]; return raw !== undefined && trimEnds(raw) === a ? raw : a; });
       const unread = subcommandUnread(prog, written, rules.filter((r) => r.tool === prog), mark);
       if (unread) return block(seg, `cannot be read: ${unread}`, "unreadable");
     }
@@ -1145,7 +1159,10 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
     if (http) return block(seg, http);
     const db = remoteDatabase(prog, args, ctx.localHosts || [], { ...st.env, ...Object.fromEntries((p.assigns || []).map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)])) });
     if (db) return block(seg, ctx.dockerHostUnset ? `${db}. If that host is this project's own test database, set \`dockerHost\` in gloop.local.json first (\`node tools/gloop/doctor.mjs\` names the keys that are missing); that host then counts as local` : db);
-    const cred = credentialRead(prog, args, ctx.slug);
+    // A file handed to the program on standard input (`cat < .env`, `cat<.env`) is read like one named as an argument.
+    const inputs = [];
+    w.forEach((x, k) => { const m = bare[k] ? x.match(/^\d*<>?(?![<&])(.*)$/s) : null; if (m) inputs.push(m[1] || w[k + 1] || ""); });
+    const cred = credentialRead(prog, [...inputs.filter(Boolean), ...args], ctx.slug);
     if (cred) return block(seg, cred, "credential");
 
     // Places where another command line hides: sh -c, here-strings, eval, a pipe into a shell, ssh, find -exec,

@@ -15,7 +15,7 @@ const REAL_PIECES = join(HERE, "..", "assets", "pieces");
 const made = [];
 process.on("exit", () => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const temp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "gloop-installer-"))); made.push(d); return d; };
-const ENV = { ...process.env, GLOOP_LOCK_DIR: temp() };
+const ENV = { ...process.env, GLOOP_LOCK_DIR: temp(), GLOOP_MIN_FREE_GB: "1" };   // the machine check must not depend on how full this disk is
 delete ENV.GLOOP_PIECES_DIR; delete ENV.NODE_TEST_CONTEXT;
 
 // A private pieces folder holding only core, so other writers' pieces in progress cannot affect these tests.

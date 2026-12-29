@@ -26,6 +26,24 @@ test("a direct deploy, upload or production push is blocked with exit 2 and a re
   assert.match(hook("fastlane ios beta").err, /return `blocked`/);
 });
 
+test("a redirection glued to a word, or standing between the program and its subcommand, hides nothing", () => {
+  for (const c of ["wrangler deploy>log", "git push origin main>log", "fastlane ios beta>out.txt", "wrangler>/dev/null deploy", "wrangler >/dev/null deploy", "git >log push origin main", "fastlane 2>&1 ios beta"]) blocked(c);
+  for (const c of ["npm test>out.log 2>&1", "echo hi>notes.txt", "git log --oneline>/tmp/l.txt", "cat<README.md", "git push origin feature/x>log", "npm >log test", "git >log status", "npm test>&2", 'node -e "a=>b"']) passes(c);
+});
+
+test("the files the gate depends on are not written through a glued redirection, dd or a target-folder option", () => {
+  const stopped = (command) => { const r = hook(command); assert.equal(r.code, 2, `expected a block: ${command}`); };
+  for (const c of ["echo x>tools/gloop/guard.mjs", "echo x>>tools/gloop/go.mjs", "echo 'x'>>docs/decisions.md", "echo x>&tools/gloop/go.mjs", "echo x >& tools/gloop/go.mjs", "echo x<>tools/gloop/go.mjs",
+    "dd if=/dev/null of=tools/gloop/guard.mjs", "dd if=/dev/null of=docs/decisions.md", "cp -t tools/gloop /tmp/guard.mjs", "cp --target-directory=tools/gloop /tmp/go.mjs", "mv -t .claude /tmp/settings.json", "cp -t docs /tmp/decisions.md",
+    "rm .codex/hooks.json", "mv .gemini /tmp/x", "echo x>.gemini/settings.json"]) stopped(c);
+  for (const c of ["dd if=/dev/zero of=/tmp/blob bs=1 count=1", "cp -t /tmp README.md", "cat .codex/hooks.json"]) passes(c);
+});
+
+test("a credential file handed to a program that prints files on standard input is refused, glued or not", () => {
+  for (const c of ["cat < .env", "cat <.env", "cat<.env", "head -3 < .env.local", "cat 0<.env"]) { const r = hook(c); assert.equal(r.code, 2, `expected a block: ${c}`); assert.match(r.err, /credential file/); }
+  for (const c of ["cat < README.md", "cat<.env.example", "cat <<< .env", "wc -l < notes.txt"]) passes(c);
+});
+
 test("the same command through go.mjs is allowed", () => {
   passes('node tools/gloop/go.mjs --go "owner: yes; ship it" --what "deploy hello" -- supabase functions deploy hello');
   passes('node "./tools/gloop/go.mjs" --what "upload" -- fastlane ios beta');   // no --go: go.mjs runs nothing

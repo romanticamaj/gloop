@@ -132,7 +132,7 @@ test("uninstall removes exactly what install recorded: nothing recursive, nothin
 });
 
 // ── with a real project from the installer ──────────────────────────────────
-const canInstall = { skip: !existsSync(INSTALLER) && "installer not present" };
+const canInstall = { skip: (!existsSync(INSTALLER) && "installer not present") || (process.platform !== "darwin" && "the nightly piece installs on macOS only") };
 function project(t) {
   const root = tmp(t, "gloop-nightly-");
   const env = { ...process.env, GLOOP_LOCK_DIR: tmp(t, "gloop-locks-"), GLOOP_LAUNCH_AGENTS_DIR: tmp(t, "gloop-agents-"), GLOOP_NIGHTLY_INSTALL_DIR: tmp(t, "gloop-install-"), GLOOP_WATCH_POLL: "1", GLOOP_LOCK_POLL: "1",

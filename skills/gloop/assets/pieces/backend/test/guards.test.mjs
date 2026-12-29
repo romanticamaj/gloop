@@ -159,7 +159,10 @@ function projectFromSkeleton() {
 const { NODE_TEST_CONTEXT: _ctx, ...ENV } = process.env;   // a nested node --test stays silent when it inherits this
 const nodeTest = (root, glob) => spawnSync(process.execPath, ["--test", ...glob], { cwd: root, encoding: "utf8", env: ENV });
 
-test("the shipped skeleton passes its own guards and its handler test in Node", () => {
+// The handler tests import .ts files, which Node does from 22.18 on; the skeleton's own first test says so by name.
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+const importsTs = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 18);
+test("the shipped skeleton passes its own guards and its handler test in Node", { skip: !importsTs && "needs Node 22.18 or newer" }, () => {
   const root = projectFromSkeleton();
   assert.deepEqual(scan(root).problems, []);
   const r = nodeTest(root, ["backend/test/guards.test.mjs", "backend/test/health.test.mjs"]);

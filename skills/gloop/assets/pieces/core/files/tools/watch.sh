@@ -48,7 +48,16 @@ mkdir -p "$(dirname "${LOG}")" "$(dirname "${HANGS}")"
 rm -f "${LOG}.hang"
 
 group_cpu() {   # pid and accumulated CPU time of every process in the group; any change means it is working
-  ps -axo pgid=,pid=,time= 2>/dev/null | awk -v g="${1}" '$1==g{print $2,$3}' | sort
+  if [[ -r /proc/self/stat ]]; then
+    # Linux: ps reports whole seconds, too coarse for a short --stall. /proc has clock ticks, and counts the
+    # time of children that already ended (a loop that only starts short programs is working too).
+    local p
+    for p in $(ps -axo pgid=,pid= 2>/dev/null | awk -v g="${1}" '$1==g{print $2}'); do
+      awk -v p="${p}" '{ sub(/^.*\) /, ""); print p, $12 + $13 + $14 + $15 }' "/proc/${p}/stat" 2>/dev/null || true
+    done | sort
+  else
+    ps -axo pgid=,pid=,time= 2>/dev/null | awk -v g="${1}" '$1==g{print $2,$3}' | sort
+  fi
 }
 log_size() { wc -c <"${LOG}" 2>/dev/null | tr -d ' ' || echo 0; }
 
