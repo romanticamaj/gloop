@@ -11,8 +11,9 @@
 // A stamp for another tree counts only when every path that differs is covered by path rules that select no
 // gate (docs/**, ops/**), so a go-log entry or a doc edit does not void a check.
 // A gate with a `when` probe (it tests on something that may not be attached) is needed only when --need names
-// it, or when the stamp says it ran on this tree and was red: on a machine without that thing it cannot run,
-// and a red run of it is not undone by taking the thing away.
+// it, or when a stamp says its newest run on this tree (or on one that differs by gate-free paths only) was red:
+// on a machine without that thing it cannot run, and a red run of it is not undone by taking the thing away or
+// by a commit that changes no gate's files.
 // Exit: 0 covered · 1 not covered · 2 usage error.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -54,27 +55,47 @@ const read = (file) => { try { return JSON.parse(readFileSync(join(dir, file), "
 const unjudged = (stamp, g) => (doc.gates[g].last === true
   ? need.filter((n) => n !== g && doc.gates[n].last !== true && stamp.gates[n] && stamp.gates[n].ok === true && !((stamp.gates[g].judged || {})[n] === stamp.gates[n].at))
   : []);
-const wasRed = (stamp) => probed.filter((g) => stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === false);
-const covers = (stamp) => [...need, ...wasRed(stamp)].filter((g) => !(stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === true && !unjudged(stamp, g).length));
+const covers = (stamp) => need.filter((g) => !(stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === true && !unjudged(stamp, g).length));
 
 let used = null;
 let missing = need;
 const exact = existsSync(join(dir, `${tree}.json`)) ? read(`${tree}.json`) : null;
+const others = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json") && f !== `${tree}.json`).map(read).filter((s) => s && s.tree && s.gates) : [];
+// The paths by which a stamp's tree differs from this one, when no rule of gates.json gives them a gate: such a
+// tree is the same as this one as far as the gates go. Null for every other stamp.
+const sameForGates = new Map();
+const gateFree = (stamp) => {
+  if (!sameForGates.has(stamp)) {
+    const diff = tryGit(["diff", "--name-only", "--no-renames", stamp.tree, tree], { cwd: root });
+    const paths = diff.ok ? diff.out.split("\n").filter(Boolean) : [];
+    sameForGates.set(stamp, paths.length && selectsNoGates(doc, paths) ? paths : null);
+  }
+  return sameForGates.get(stamp);
+};
+// A gate with a probe that ran: its newest result on this tree or on one that is the same for the gates. Red
+// there is red here, whichever stamp would otherwise cover the tree; a docs commit does not clear it.
+const newest = {};
+for (const s of [exact && exact.tree === tree ? exact : null, ...others.filter((o) => probed.some((g) => o.gates[g]))]) {
+  if (!s || (s !== exact && !gateFree(s))) continue;
+  for (const g of probed) {
+    const e = s.gates[g];
+    if (e && typeof e.ok === "boolean" && (!newest[g] || String(e.at || "") > String(newest[g].at || ""))) newest[g] = e;
+  }
+}
+const redNow = probed.filter((g) => newest[g] && newest[g].ok === false);
 let apart = [];
 if (exact && exact.tree === tree) {
   used = { tree, carried: false }; missing = covers(exact);
   apart = missing.filter((g) => exact.gates && exact.gates[g] && exact.gates[g].ok === true).map((g) => ({ gate: g, notJudged: unjudged(exact, g) }));
 }
-if (missing.length && existsSync(dir)) {
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && f !== `${tree}.json`)) {
-    const stamp = read(file);
-    if (!stamp || !stamp.tree || covers(stamp).length) continue;
-    const diff = tryGit(["diff", "--name-only", "--no-renames", stamp.tree, tree], { cwd: root });
-    if (!diff.ok) continue;
-    const paths = diff.out.split("\n").filter(Boolean);
-    if (paths.length && selectsNoGates(doc, paths)) { used = { tree: stamp.tree, carried: true, differs: paths }; missing = []; apart = []; break; }
+if (missing.length) {
+  for (const stamp of others) {
+    if (covers(stamp).length) continue;
+    const paths = gateFree(stamp);
+    if (paths) { used = { tree: stamp.tree, carried: true, differs: paths }; missing = []; apart = []; break; }
   }
 }
+missing = [...new Set([...missing, ...redNow])];
 
 const ok = missing.length === 0;
 // What to run: a gate that judges others gives its verdict over the gates of one run, so all that are needed

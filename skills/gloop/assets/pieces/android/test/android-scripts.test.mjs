@@ -202,7 +202,12 @@ test("emu.sh boot: starts the missing emulator on its fixed port without saving 
   const p = project({ running: false });
   const r = p.run("emu.sh", ["boot"], { GLOOP_EMU_ARGS: "-no-window" });
   assert.equal(r.status, 0, r.stderr);
-  const start = p.log().find((l) => l.startsWith("emulator -avd"));
+  // The emulator is started in the background and the script does not wait for the stub to write its line.
+  let start;
+  for (let i = 0; i < 100 && !start; i += 1) {
+    start = p.log().find((l) => l.startsWith("emulator -avd"));
+    if (!start) spawnSync("sleep", ["0.05"]);
+  }
   assert.equal(start, `emulator -avd Acme_Phone -port ${PORT} -no-snapshot-save -no-boot-anim -no-window`);
   const missing = project({ running: false, avds: [] }).run("emu.sh", ["boot"]);
   assert.equal(missing.status, 1);
@@ -522,4 +527,19 @@ test("device.sh clean: removes the two test packages from the real device, and n
 
 test("the seed Gradle file has the place for the device build's own application id", () => {
   assert.match(readFileSync(join(HERE, "../files/app/app/build.gradle.kts"), "utf8"), /findProperty\("gloopIdSuffix"\)[^\n]*applicationIdSuffix = it/);
+});
+
+test("device.sh in a git worktree: whether a real device may be used is read from the main checkout's machine file, never from a file written into the worktree", () => {
+  const p = project();   // the main checkout: not switched on
+  const git = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main", ...a], { cwd: p.root, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
+  git("init", "-q"); git("add", "apps"); git("commit", "-q", "-m", "scripts"); git("worktree", "add", "-q", "-b", "side", "wt");
+  const inTree = "../../../wt/apps/android/scripts/device.sh";
+  writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ ...BASE_LOCAL, androidDeviceReplaceApp: "true" }));
+  let r = p.run(inTree, ["pick"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /not switched on for this machine/);
+  writeFileSync(join(p.root, "gloop.local.json"), JSON.stringify(BASE_LOCAL));
+  writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ androidDevice: "off" }));
+  r = p.run(inTree, ["pick"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [0, REAL], r.stderr);
 });

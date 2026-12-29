@@ -24,7 +24,7 @@ case "${action}" in list|pick|probe|clean) ;; *) usage ;; esac
 # One line per attached physical device: udid <TAB> name <TAB> model <TAB> iOS <TAB> developer mode
 attached() {
   local out
-  out="$(mktemp -t gloop-devices)" || return 1
+  out="$(mktemp "${TMPDIR:-/tmp}/gloop-devices.XXXXXX")" || return 1
   if ! xcrun devicectl list devices --json-output "${out}" >/dev/null 2>&1; then rm -f "${out}"; return 1; fi
   node -e '
     const fs = require("fs");
@@ -47,7 +47,7 @@ attached() {
 # Prints the UDID; the reason goes to stderr. Exit as documented above.
 pick() {
   local wanted devices count line
-  wanted="$(sy_local iosDevice)"
+  wanted="$(sy_owner_local iosDevice)"
   # Off until the owner switches it on for this machine: a run puts a build on a personal device.
   if [ -z "${wanted}" ] || [ "${wanted}" = "off" ]; then
     echo "real-device tests are not switched on for this machine (iosDevice in gloop.local.json: \"auto\" for the one attached device, or a device; owner step ios-device)" >&2; return 1
@@ -77,7 +77,7 @@ pick() {
 # 0 locked · 1 not locked or unknown (an unknown state is left for the test run to find out)
 locked() {
   local out rc
-  out="$(mktemp -t gloop-lock)" || return 1
+  out="$(mktemp "${TMPDIR:-/tmp}/gloop-lock.XXXXXX")" || return 1
   xcrun devicectl device info lockState --device "${1}" --timeout 15 --json-output "${out}" >/dev/null 2>&1
   node -e '
     let doc;

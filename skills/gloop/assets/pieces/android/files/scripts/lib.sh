@@ -24,6 +24,15 @@ sy_json() {
   ' "${1}" "${2}" "${3:-}"
 }
 sy_local() { sy_json "$(sy_local_file)" "${1}" "${2:-}"; }
+# A key that is the owner's decision (whether tests may put a build on a real device, and over which app) is
+# read from the main checkout's machine file only: that is the file the guard keeps an agent from changing, and
+# a file of that name written into a worktree does not count.
+sy_owner_local() {
+  local common prefix
+  common="$(git -C "${SY_ROOT}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  prefix="$(git -C "${SY_ROOT}" rev-parse --show-prefix 2>/dev/null || true)"
+  if [ -n "${common}" ]; then sy_json "$(dirname "${common}")/${prefix}gloop.local.json" "${1}" "${2:-}"; else sy_json "${SY_ROOT}/gloop.local.json" "${1}" "${2:-}"; fi
+}
 sy_config() { sy_json "${SY_ROOT}/gloop.config.json" "${1}" "${2:-}"; }
 sy_die() { echo "error: ${1}" >&2; exit "${2:-1}"; }
 
@@ -82,5 +91,5 @@ sy_disk_check() {
 # one the owner uses: it does not replace that app, and the tests' reset does not wipe its data. Empty only
 # when the owner chose that (androidDeviceReplaceApp is true in gloop.local.json).
 sy_device_suffix() {
-  if [ "$(sy_local androidDeviceReplaceApp)" = "true" ]; then echo ""; else echo ".dev"; fi
+  if [ "$(sy_owner_local androidDeviceReplaceApp)" = "true" ]; then echo ""; else echo ".dev"; fi
 }

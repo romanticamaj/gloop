@@ -145,14 +145,16 @@ let changedDuringRun = null;
 // and the gate was red, that is recorded for this tree, so an earlier stamp of the same tree (written while the
 // phone was not attached) does not cover the red run. A green run of the gate, or other code, clears it.
 const failedProbed = Object.entries(results).filter(([name, r]) => doc.gates[name].when && ["red", "hang"].includes(r.status));
-if (failedProbed.length && treeAfter === treeBefore) {
-  const file = join(mainRoot(root), ".gloop", "stamps", `${treeBefore}.json`);
+// Recording a red is the careful direction, so it is written whether or not files changed during the run: for
+// the tree the run started on and for the one it ended on.
+for (const t of failedProbed.length ? new Set([treeBefore, treeAfter]) : []) {
+  const file = join(mainRoot(root), ".gloop", "stamps", `${t}.json`);
   mkdirSync(dirname(file), { recursive: true });
-  let prev = { tree: treeBefore, head: null, gates: {}, level };
+  let prev = { tree: t, head: null, gates: {}, level };
   if (existsSync(file)) { try { prev = JSON.parse(readFileSync(file, "utf8")); } catch { /* a stamp that cannot be read covers nothing */ } }
   const gates = { ...(prev.gates || {}) };
   for (const [name, r] of failedProbed) gates[name] = { ok: false, at: r.at || new Date().toISOString() };
-  writeFileSync(file, `${JSON.stringify({ ...prev, tree: treeBefore, gates }, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify({ ...prev, tree: t, gates }, null, 2)}\n`);
 }
 if (!bad.length && treeAfter !== treeBefore) {
   exit = 4;

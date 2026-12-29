@@ -417,3 +417,20 @@ test("the seed project has the place for the device build's own bundle id, and a
   assert.match(support, /guard ours, buttons\.count == 2 else/);
   assert.doesNotMatch(readFileSync(join(HERE, "../files/app/App/Support/Info-Release.plist"), "utf8"), /NSLocalNetworkUsageDescription|NSAllowsLocalNetworking/);
 });
+
+test("device.sh in a git worktree: whether a real device may be used is read from the main checkout's machine file, never from a file written into the worktree", () => {
+  const p = project();   // the main checkout: not switched on
+  attach(p, real("UDID-REAL", "Work phone"));
+  const git = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main", ...a], { cwd: p.root, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
+  git("init", "-q"); git("add", "apps"); git("commit", "-q", "-m", "scripts"); git("worktree", "add", "-q", "-b", "side", "wt");
+  const inTree = "../../../wt/apps/ios/scripts/device.sh";
+  writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ ...LOCAL, iosDeviceReplaceApp: "true" }));
+  let r = p.run(inTree, ["pick"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /not switched on for this machine/);
+  // And the other way round: the owner's "auto" in the main checkout counts in the worktree.
+  writeFileSync(join(p.root, "gloop.local.json"), JSON.stringify(LOCAL));
+  writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ iosDevice: "off" }));
+  r = p.run(inTree, ["pick"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [0, "UDID-REAL"], r.stderr);
+});

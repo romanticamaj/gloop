@@ -44,7 +44,7 @@ attached() {
 # Prints the serial; the reason goes to stderr. Exit as documented above.
 pick() {
   local wanted devices count line state
-  wanted="$(sy_local androidDevice)"
+  wanted="$(sy_owner_local androidDevice)"
   # Off until the owner switches it on for this machine: a run puts a build on a personal device.
   if [ -z "${wanted}" ] || [ "${wanted}" = "off" ]; then
     echo "real-device tests are not switched on for this machine (androidDevice in gloop.local.json: \"auto\" for the one attached device, or a device; owner step android-device)" >&2; return 1

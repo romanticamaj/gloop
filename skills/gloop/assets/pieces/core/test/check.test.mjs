@@ -303,9 +303,23 @@ test("a gate with a `when` probe: not there is absent (not red, not stamped, not
   rmSync(join(root, ".gloop/attached"));
   assert.equal(node(root, "check.mjs", ["--all"]).code, 0, "absent again: the run itself is not red");
   assert.equal(node(root, "stamp.mjs", ["verify"]).code, 1, "but the red run on this tree still stands");
+  // A change no gate is for (docs) makes a new tree; the green stamp from before the phone came is not carried
+  // over the red run.
+  put(root, "docs/note.md", "a note\n");
+  r = node(root, "stamp.mjs", ["verify", "--json"]);
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(JSON.parse(r.out).missing, ["phone"]);
+  rmSync(join(root, "docs/note.md"));
   put(root, ".gloop/attached", ""); put(root, ".gloop/fixed", "");
   assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
   assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
+  // A red run during which files changed is recorded all the same, for the tree it ended on too.
+  setGates(root, { unit: { cmd: "echo unit ran" }, phone: { cmd: "echo changed > during.txt; exit 1", when: "true", level: "device" } });
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 1);
+  r = node(root, "stamp.mjs", ["verify", "--json"]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(JSON.parse(r.out).missing, ["unit", "phone"]);
+  rmSync(join(root, "during.txt"));
   setGates(root, { unit: { cmd: "echo unit ran" }, phone: { cmd: "exit 1", when: "true", level: "device" } });
   assert.equal(node(root, "check.mjs", ["--all"]).code, 1);
   // A probe that fails in another way is not an answer.

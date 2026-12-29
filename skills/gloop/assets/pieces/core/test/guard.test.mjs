@@ -395,6 +395,13 @@ test("policy files: the gate's own files are never written, and an edit may not 
     assert.match(r.err, new RegExp(`this edit changes ${key} in `), key);
   }
   assert.equal(edit("Write", { file_path: local, content: JSON.stringify({ webPort: 20001 }) }).code, 0);
+  // From a git worktree, the machine file that counts is the main checkout's.
+  commitAll(p, "for a worktree");
+  const tree = `${p}-wt`;
+  git(p, "worktree", "add", "-q", "-b", "side", tree);
+  const fromTree = (file) => run("node", [join(tree, "tools", "gloop", "guard.mjs")], { cwd: tree, env: ENV, input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Write", cwd: tree, tool_input: { file_path: file, content: JSON.stringify({ iosDevice: "auto" }) } }) });
+  assert.equal(fromTree(local).code, 2, "the main checkout's file, edited from a worktree");
+  assert.equal(fromTree(join(tree, "gloop.local.json")).code, 2, "the worktree's own");
   assert.equal(edit("Write", { file_path: join(p, "README.md"), content: "x" }).code, 0);
   at = p;
   try {

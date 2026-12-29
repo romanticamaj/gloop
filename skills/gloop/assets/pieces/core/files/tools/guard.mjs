@@ -1361,7 +1361,15 @@ function main() {
   if (hook) clearTickets(root);   // before judging this call: an unspent ticket is only for the call that wrote it
   // What the consent gate depends on. The first group is never written by an agent. The two project files are
   // ordinary configuration except for the keys this hook reads as policy (POLICY): an edit may not change those.
-  const policyFiles = { [join(root, "gloop.config.json")]: ["branches", "guard", "slug", "release.webAutoRelease", "release.closedTracks"], [join(root, "gloop.local.json")]: ["dockerHost", "iosDevice", "iosDeviceReplaceApp", "androidDevice", "androidDeviceReplaceApp"] };
+  const localPolicy = ["dockerHost", "iosDevice", "iosDeviceReplaceApp", "androidDevice", "androidDeviceReplaceApp"];
+  const policyFiles = { [join(root, "gloop.config.json")]: ["branches", "guard", "slug", "release.webAutoRelease", "release.closedTracks"], [join(root, "gloop.local.json")]: localPolicy };
+  // In a git worktree the machine file that counts is the main checkout's (the worktree links to it, and the
+  // scripts read the owner's keys from there): it is protected from here as well.
+  {
+    const r = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix"], { encoding: "utf8" });
+    const [common, prefix = ""] = r.status === 0 ? r.stdout.split("\n") : [];
+    if (common && isAbsolute(common)) policyFiles[join(dirname(common), prefix, "gloop.local.json")] = localPolicy;
+  }
   const fixedFiles = ["guard.mjs", "guarded.json", "go.mjs", "lib.mjs", "verify-go.mjs", "agent-hook.mjs", "engine.lock.json"].map((f) => join(HERE, f)).concat(join(root, ".claude", "settings.json"), join(root, ".claude", "settings.local.json"), join(root, ".codex", "hooks.json"), join(root, ".gemini", "settings.json"));
   const protectedFiles = [...fixedFiles, ...Object.keys(policyFiles)];
   const decisionsFile = join(root, "docs", "decisions.md");
