@@ -1,0 +1,204 @@
+# Android store lanes (seeded by gloop piece release-android; this file is yours to edit afterwards).
+#
+# Never run `fastlane` directly. Every lane goes through the consent gate:
+#   node tools/gloop/go.mjs --go "<the owner's words>" --what "<action>" -- node tools/gloop/store.mjs android <lane> [key:value…]
+#
+#   check                                         read-only: the service account works and can see the package
+#   status                                        read-only: what is on each track, and whether it counts as shipped
+#   build                                         release AAB; says so loudly when it is UNSIGNED
+#   internal aab:<ABSOLUTE path> [changelog:"…"]  upload to the internal testing track
+#   closed   aab:<ABSOLUTE path> [changelog:"…"] [track:alpha]   upload to a closed testing track; the track must
+#                                                 be listed in release.closedTracks. `production` is always refused.
+#       first_release:true   the app has never had an API release: upload as a DRAFT and print what the owner
+#                            finishes in the Play Console. A draft has NOT reached testers.
+#       otherwise            release_status completed (sent to testers / to Google's review).
+#
+# Credentials (machine level, never in the repo; the owner creates them, lanes read them, the agent does not):
+#   Play service account   see the Appfile for the lookup order
+#   upload keystore        a per-app key.properties OUTSIDE the repo: gloop.local.json `androidKeyProperties`,
+#                          otherwise ~/.<slug>/android/key.properties (keys storeFile, storePassword, keyAlias,
+#                          keyPassword). Gradle reads it; nobody else does.
+# Nothing in this file is filled in by the installer: package name and slug come from gloop.config.json and
+# are checked for their shape (Appfile and below) before they are used.
+# Not here on purpose: a production lane, store listing upload, creating the app.
+# store.mjs accepts exactly these lanes and arguments; a lane added here must be added to its table too.
+default_platform(:android)
+require "json"
+
+ANDROID_DIR = File.expand_path("..", FastlaneCore::FastlaneFolder.path)
+ROOT = ENV["GLOOP_ROOT"] || File.expand_path("../..", ANDROID_DIR)
+MAIN = ENV["GLOOP_MAIN"] || ROOT
+PACKAGE = CredentialsManager::AppfileConfig.try_fetch_value(:package_name)
+PLAY_KEY = CredentialsManager::AppfileConfig.try_fetch_value(:json_key_file)
+GRADLE_FILE = %w[app/build.gradle.kts app/build.gradle].map { |f| File.join(ANDROID_DIR, f) }.find { |f| File.exist?(f) }
+
+def local_config
+  f = File.join(MAIN, "gloop.local.json")
+  File.exist?(f) ? JSON.parse(File.read(f)) : {}
+end
+
+def tilde(path); path.to_s.sub(Dir.home, "~"); end
+def truthy(v); v == true || v.to_s == "true"; end
+
+def slug
+  s = JSON.parse(File.read(File.join(ROOT, "gloop.config.json")))["slug"].to_s
+  UI.user_error!("slug in gloop.config.json is not a slug (lower-case letters, digits, hyphens)") unless s.match?(/\A[a-z][a-z0-9-]{0,62}\z/)
+  s
+end
+
+def key_properties
+  File.expand_path(local_config["androidKeyProperties"] || "~/.#{slug}/android/key.properties")
+end
+
+# Fails early and names the file that is missing. Never prints what is in it.
+def require_play_key
+  return if File.exist?(PLAY_KEY)
+  UI.user_error!("Play service account file is missing: #{tilde(PLAY_KEY)}. The owner puts it there, or records another " \
+                 "location as playServiceAccount in gloop.local.json (owner step play-service-account).")
+end
+
+def version_code
+  UI.user_error!("No app/build.gradle(.kts) under #{ANDROID_DIR}: install piece `android` first") unless GRADLE_FILE
+  File.read(GRADLE_FILE)[/versionCode\s*=?\s*(\d+)/, 1]&.to_i || UI.user_error!("Cannot read versionCode from #{GRADLE_FILE}")
+end
+
+def supply_client
+  require "supply"
+  require "supply/options"
+  Supply.config = FastlaneCore::Configuration.create(Supply::Options.available_options, { json_key: PLAY_KEY, package_name: PACKAGE, track: "internal" })
+  Supply::Client.make_from_config
+end
+
+# Every track's releases, read inside an edit that is thrown away. → [{track:, name:, status:, codes:[Integer]}]
+def track_state
+  client = supply_client
+  client.begin_edit(package_name: PACKAGE)
+  begin
+    client.tracks.flat_map do |t|
+      (t.releases || []).map { |r| { track: t.track, name: r.name, status: r.status, codes: (r.version_codes || []).map(&:to_i) } }
+    end
+  ensure
+    client.abort_current_edit
+  end
+end
+
+# What a release status means for "did it reach people". The API cannot see Google's review or managed
+# publishing, so `completed` is reported as not confirmed until the owner sees it in the console.
+def shipped_word(status)
+  case status
+  when "draft" then "NOT SHIPPED (draft: nobody can install it; the owner must finish it in the Play Console)"
+  when "completed" then "NOT CONFIRMED (sent; may still be in review or waiting for managed publishing: it counts as " \
+                        "shipped only when the Play Console shows it as available to testers)"
+  when "inProgress" then "NOT CONFIRMED (staged rollout in progress)"
+  when "halted" then "NOT SHIPPED (halted)"
+  else "NOT SHIPPED (status #{status})"
+  end
+end
+
+def report_tracks(only_code = nil)
+  rows = track_state
+  UI.header("Play track state for #{PACKAGE}")
+  UI.important("No release on any track.") if rows.empty?
+  rows.each do |r|
+    mark = only_code && r[:codes].include?(only_code) ? "→ " : "  "
+    UI.message("#{mark}#{r[:track]}: #{r[:codes].join(', ')} #{r[:name].to_s.empty? ? '' : "(#{r[:name]}) "}status=#{r[:status]}: #{shipped_word(r[:status])}")
+  end
+  rows
+end
+
+def ship(track, o)
+  # The same rules store.mjs applies; repeated here because this file can be edited and run on its own.
+  track = track.to_s
+  UI.user_error!("track production is refused: a production release is created by the owner in the Play Console, never by a lane") if track.downcase == "production"
+  UI.user_error!("track is not a plain track name") unless track.match?(/\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}\z/)
+  locale = (o[:locale] || "en-US").to_s
+  UI.user_error!("locale is not a locale such as en-US (it names a directory under fastlane/metadata)") unless locale.match?(/\A[a-z]{2,3}(-[A-Za-z0-9]{2,8})*\z/)
+  require_play_key
+  aab = o[:aab].to_s
+  UI.user_error!("aab: must be an ABSOLUTE path to the bundle (the build lane prints it)") unless aab.start_with?("/")
+  UI.user_error!("AAB not found: #{aab} (run the build lane first)") unless File.exist?(aab)
+  unless File.exist?(key_properties)
+    UI.user_error!("No #{tilde(key_properties)}: the bundle from the build lane is UNSIGNED and Play will reject it. " \
+                   "The owner creates the upload keystore and key.properties (owner step android-upload-keystore).")
+  end
+  vc = version_code
+  used = track_state.flat_map { |r| r[:codes] }
+  if used.any? && vc <= used.max
+    UI.user_error!("versionCode #{vc} is not greater than #{used.max}, already used on a Play track. " \
+                   "Run: node tools/gloop/version.mjs bump --build, commit, run the gates, build again.")
+  end
+  first = truthy(o[:first_release])
+  meta = File.join(ANDROID_DIR, "fastlane", "metadata", "android")
+  unless o[:changelog].to_s.strip.empty?
+    FileUtils.mkdir_p(File.join(meta, locale, "changelogs"))
+    File.write(File.join(meta, locale, "changelogs", "#{vc}.txt"), o[:changelog])
+  end
+  upload_to_play_store(
+    package_name: PACKAGE, json_key: PLAY_KEY, track: track, aab: aab,
+    release_status: first ? "draft" : "completed",
+    skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true,
+    skip_upload_changelogs: o[:changelog].to_s.strip.empty?, metadata_path: meta,
+  )
+  report_tracks(vc)
+  if first
+    UI.important("first_release:true → versionCode #{vc} is a DRAFT on #{track}. It has NOT reached testers. The owner now, in the Play Console:")
+    ["Testing → #{track == 'internal' ? 'Internal testing' : 'Closed testing'} → open the draft release",
+     "add testers (an email list or a Google Group) if the track has none",
+     "Review release → Start rollout",
+     "copy the opt-in link for testers",
+     "then tell the agent; later uploads go without first_release:true"].each_with_index { |s, i| UI.important("  #{i + 1}. #{s}") }
+  else
+    UI.important("Uploaded versionCode #{vc} to #{track} as completed. This is NOT yet 'shipped': confirm in the Play Console " \
+                 "(or the 'update published' notice) that testers can install it, then run the status lane again.")
+  end
+  UI.message("Record it: node tools/gloop/version.mjs tag --target android --gates <full|changes|direct>")
+end
+
+platform :android do
+  desc "Read-only: the service account works and can see this package"
+  lane :check do
+    require_play_key
+    validate_play_store_json_key(json_key: PLAY_KEY)
+    begin
+      rows = track_state
+    rescue StandardError => e
+      UI.user_error!("The service account is valid but cannot read #{PACKAGE}: #{e.message.lines.first.to_s.strip}. Usual causes, " \
+                     "all owner steps: the app does not exist in the Play Console yet (play-app-created); the first AAB was " \
+                     "never uploaded by hand (play-first-manual-aab); this service account has no access to this app " \
+                     "(play-service-account-access).")
+    end
+    UI.success("OK: service account can see #{PACKAGE}. Highest versionCode on Play: #{rows.flat_map { |r| r[:codes] }.max || 'none'}; repo has #{version_code}.")
+    UI.important("Signing: #{File.exist?(key_properties) ? "#{tilde(key_properties)} present" : "#{tilde(key_properties)} ABSENT → release builds are UNSIGNED (owner step android-upload-keystore)"}")
+  end
+
+  desc "Read-only: what is on each track and whether it counts as shipped"
+  lane :status do
+    require_play_key
+    report_tracks
+  end
+
+  desc "Release AAB (signed with the upload key when key.properties exists, otherwise UNSIGNED)"
+  lane :build do
+    unless GRADLE_FILE && File.read(GRADLE_FILE).include?("release-signing.gradle")
+      UI.user_error!("app/build.gradle.kts does not apply release-signing.gradle: add `apply(from = \"release-signing.gradle\")` as its last line")
+    end
+    signed = File.exist?(key_properties)
+    UI.important("UNSIGNED BUILD: #{tilde(key_properties)} is absent. The bundle can be inspected but not uploaded.") unless signed
+    gradle(task: "bundle", build_type: "Release", project_dir: ANDROID_DIR, properties: { "gloop.keyProperties" => key_properties })
+    aab = File.expand_path(lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH].to_s, ANDROID_DIR)
+    UI.success("AAB (#{signed ? 'signed with the upload key' : 'UNSIGNED'}), versionCode #{version_code}: #{aab}")
+    # store.mjs records this build (commit, tree, SHA-256) so the upload lanes can only send what was built from a checked tree
+    result = ENV["GLOOP_BUILD_RESULT"].to_s
+    File.write(result, JSON.generate(artifact: aab, version: nil, build: version_code.to_s)) unless result.empty?
+  end
+
+  desc "Upload to the internal testing track. aab:<ABSOLUTE path> [changelog:\"…\"] [first_release:true]"
+  lane :internal do |o|
+    ship("internal", o)
+  end
+
+  desc "Upload to a closed testing track (default alpha). aab:<ABSOLUTE path> [changelog:\"…\"] [track:<name>] [first_release:true]"
+  lane :closed do |o|
+    ship(o[:track] || "alpha", o)
+  end
+end

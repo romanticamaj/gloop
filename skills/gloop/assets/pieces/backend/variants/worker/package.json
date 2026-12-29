@@ -1,0 +1,11 @@
+{
+  "name": "acme-edge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/handler.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

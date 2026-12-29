@@ -1,0 +1,12 @@
+# Supabase CLI settings for {{APP_NAME}}. Only what the CLI needs: no keys and no project ref.
+# Every CLI call passes --project-ref. This repo is never linked: `supabase link` is denied in .claude/settings.json.
+project_id = "{{APP_SLUG}}"
+
+[db]
+# Keep equal to the hosted project's Postgres major version and to the test image (testdb.image in gloop.config.json).
+major_version = 17
+
+[functions.health]
+# false: this function answers anyone and returns no data. For a function that reads or writes user data keep
+# verify_jwt = true, or say here how the function authenticates callers itself.
+verify_jwt = false

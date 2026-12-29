@@ -1,0 +1,127 @@
+{
+  "name": "backend",
+  "version": "0.1.0",
+  "summary": "Supabase layout: config, migrations with naming and kind rules, one Edge Function split into wiring and a Node-tested handler, guard tests for migrations, edge-runtime globals and required secret names.",
+  "trigger": "the product has a backend",
+  "requires": [
+    "core"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/backend/supabase",
+      "to": "backend/supabase",
+      "kind": "seed"
+    },
+    {
+      "from": "files/backend/test/health.test.mjs",
+      "to": "backend/test/health.test.mjs",
+      "kind": "seed"
+    },
+    {
+      "from": "files/backend/test/guards.test.mjs",
+      "to": "backend/test/guards.test.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/tools/backend-guards.mjs",
+      "to": "tools/gloop/backend-guards.mjs",
+      "kind": "engine"
+    }
+  ],
+  "gates": {
+    "gates": {
+      "backend-unit": {
+        "cmd": "node --test backend/test/*.test.mjs",
+        "level": "fast"
+      }
+    },
+    "paths": [
+      {
+        "match": "backend/**",
+        "gates": [
+          "backend-unit"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "backend": {
+      "functionsDir": "backend/supabase/functions",
+      "migrationsDir": "backend/supabase/migrations",
+      "workersDir": "backend/workers"
+    }
+  },
+  "permissions": {
+    "ask": [
+      "Bash(supabase db query *)",
+      "Bash(npx supabase db query *)",
+      "Bash(supabase functions delete *)",
+      "Bash(supabase migration repair *)",
+      "Bash(npx wrangler rollback *)",
+      "Bash(wrangler versions deploy *)",
+      "Bash(npx supabase functions delete *)",
+      "Bash(npx supabase migration repair *)",
+      "Bash(npx wrangler versions deploy *)",
+      "Bash(npx supabase secrets unset *)",
+      "Bash(wrangler secret put *)",
+      "Bash(wrangler secret bulk *)",
+      "Bash(wrangler secret delete *)"
+    ],
+    "deny": [
+      "Bash(supabase link *)",
+      "Bash(npx supabase link *)",
+      "Bash(supabase login *)",
+      "Bash(npx supabase login *)",
+      "Bash(supabase db reset *)",
+      "Bash(npx supabase db reset *)"
+    ]
+  },
+  "gitignore": [
+    "backend/supabase/.temp/",
+    "backend/supabase/.branches/",
+    "backend/workers/*/.wrangler/",
+    "backend/workers/*/.dev.vars"
+  ],
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "backend-project",
+      "text": "Create the hosted backend project and choose its region. Put the project ref in gloop.local.json as `supabaseProjectRef`, and set `major_version` in backend/supabase/config.toml to the project's Postgres major version.",
+      "why": "The agent has no account and creates nothing that costs money. The region decides the website's function region and cannot be changed later.",
+      "leadTime": "minutes",
+      "irreversible": true,
+      "verify": null
+    },
+    {
+      "id": "backend-cli-login",
+      "text": "Run `supabase login` in your own terminal on this machine. Know what this grants: the sign-in is account-wide (every project of that account), and any process on this machine, the agent included, can use it. If that is more than you want, sign in only for the deploy and run `supabase logout` afterwards, or deploy from your own terminal.",
+      "why": "Deploys and the read-only production checks use your sign-in from the system keychain. The agent is told never to run `supabase login` or `supabase link`, and the usual spellings are denied in .claude/settings.json; that is a seat belt, not a boundary. The boundary is whether the sign-in exists on this machine.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "backend-oldest-client",
+      "text": "Say which app version is the oldest still supported (record it in docs/decisions.md).",
+      "why": "Every migration header states why that version keeps working; without the number the statement is a guess.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "node tools/gloop/check.mjs --gate backend-unit"
+  ],
+  "tools": [
+    {
+      "name": "supabase",
+      "check": "supabase --version",
+      "why": "deploys functions and runs production migrations; not needed for the backend-unit gate, so it may wait until the first deploy",
+      "optional": true,
+      "npx": true,
+      "verified": "2.101",
+      "install": "brew install supabase/tap/supabase"
+    }
+  ]
+}

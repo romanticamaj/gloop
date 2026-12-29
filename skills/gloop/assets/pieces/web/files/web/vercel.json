@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["{{WEB_REGION}}"],
+  "ignoreCommand": "node scripts/ignore-build.mjs"
+}

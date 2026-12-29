@@ -1,0 +1,22 @@
+name: A stack or provider gloop should cover
+description: A new piece, or a template for a stack that has none yet
+labels: [piece]
+body:
+  - type: input
+    id: stack
+    attributes:
+      label: Stack or provider
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: The commands you run today
+      description: Build, test, deploy and rollback, as you type them. A piece is these commands with gates and a consent check around them.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: How a deploy is verified afterwards

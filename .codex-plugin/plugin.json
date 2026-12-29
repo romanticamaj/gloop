@@ -1,0 +1,45 @@
+{
+  "name": "gloop",
+  "version": "0.1.0",
+  "description": "Start and run a product repo with a coding agent: scaffold a mobile app, backend and website with a test harness the agent can run unattended, build features in a verified loop across sessions, and deploy or release from the command line only after the owner says go.",
+  "author": {
+    "name": "Gary Hsieh",
+    "url": "https://github.com/romanticamaj"
+  },
+  "homepage": "https://github.com/romanticamaj/gloop",
+  "repository": "https://github.com/romanticamaj/gloop",
+  "license": "MIT",
+  "keywords": [
+    "scaffold",
+    "mobile",
+    "ios",
+    "android",
+    "backend",
+    "website",
+    "testing",
+    "release",
+    "deploy",
+    "long-running",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "hooks": {},
+  "interface": {
+    "displayName": "gLoop",
+    "shortDescription": "Scaffold, build and ship a product",
+    "longDescription": "Use gLoop to start a product repo (native iOS and Android apps, a backend, a website) with a test harness an agent can run unattended, to build features one at a time with tests and an independent review, and to deploy or upload from the command line after the owner says go. The skills install scripts into your project, so the repo keeps working without the plugin.",
+    "developerName": "Gary Hsieh",
+    "category": "Coding",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/romanticamaj/gloop",
+    "defaultPrompt": [
+      "Start a new app with a backend and a website.",
+      "Build the next feature.",
+      "Is it safe to release?"
+    ]
+  }
+}

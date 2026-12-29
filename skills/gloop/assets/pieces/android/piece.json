@@ -1,0 +1,170 @@
+{
+  "name": "android",
+  "version": "0.1.0",
+  "summary": "Native Android app skeleton (Gradle Kotlin DSL + Compose, :app and pure-Kotlin :domain) with the project's own emulators on fixed ports, debug-only overrides, and test runners that build APKs, install with adb -s and run am instrument.",
+  "trigger": "the product has an Android app",
+  "requires": [
+    "core",
+    "fixture"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/app",
+      "to": "apps/android",
+      "kind": "seed"
+    },
+    {
+      "from": "files/scripts",
+      "to": "apps/android/scripts",
+      "kind": "engine"
+    }
+  ],
+  "gates": {
+    "gates": {
+      "android-unit": {
+        "cmd": "bash apps/android/scripts/unit.sh",
+        "level": "fast",
+        "locks": [
+          "machine-heavy-build"
+        ],
+        "stallSec": 600,
+        "maxSec": 1800
+      },
+      "android-ui-phone": {
+        "cmd": "bash apps/android/scripts/ui-test.sh phone",
+        "level": "device",
+        "locks": [
+          "emu-phone",
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 600,
+        "maxSec": 5400
+      },
+      "android-ui-tablet": {
+        "cmd": "bash apps/android/scripts/ui-test.sh tablet",
+        "level": "device",
+        "locks": [
+          "emu-tablet",
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 600,
+        "maxSec": 5400
+      }
+    },
+    "paths": [
+      {
+        "match": "apps/android/**",
+        "gates": [
+          "android-unit",
+          "android-ui-phone",
+          "android-ui-tablet"
+        ]
+      },
+      {
+        "match": "fixtures/**",
+        "gates": [
+          "android-ui-phone",
+          "android-ui-tablet"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "idPrefix": "{{APP_SLUG}}",
+    "argPrefix": "{{APP_SLUG}}"
+  },
+  "local": {
+    "keys": [],
+    "allocate": {
+      "androidAvdPhone": {
+        "type": "avd",
+        "name": "{{APP_NAME}}_Phone"
+      },
+      "androidAvdTablet": {
+        "type": "avd",
+        "name": "{{APP_NAME}}_Tablet"
+      },
+      "androidPortPhone": {
+        "type": "emulator-port"
+      },
+      "androidPortTablet": {
+        "type": "emulator-port"
+      },
+      "fixturePortAndroid": {
+        "type": "port"
+      }
+    }
+  },
+  "permissions": {
+    "deny": [
+      "Bash(*gradlew* installDebug*)",
+      "Bash(*gradlew* *:installDebug*)",
+      "Bash(*gradlew* *connectedAndroidTest*)",
+      "Bash(*gradlew* *connectedDebugAndroidTest*)",
+      "Bash(*gradlew* --stop*)"
+    ]
+  },
+  "gitignore": [
+    "apps/android/.gradle/",
+    "apps/android/.kotlin/",
+    "apps/android/build/",
+    "apps/android/*/build/",
+    "apps/android/local.properties",
+    "apps/android/app/google-services.json"
+  ],
+  "agentsMd": "AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "android-package",
+      "text": "Choose the Android application id (reverse-DNS, for example com.acme.app). The scaffold uses the placeholder com.example.<slug without dashes> until you do. Set it with: node <skill>/scripts/gloop.mjs set androidPackage=<id> (it rewrites the Gradle file and every other seed file that holds the old value; then move the Kotlin sources to the matching package directories if you keep them in package folders).",
+      "why": "The application id is permanent once the app exists in Google Play.",
+      "leadTime": "minutes",
+      "irreversible": true,
+      "verify": "node tools/gloop/conf.mjs final androidPackage"
+    },
+    {
+      "id": "android-system-image",
+      "text": "In Android Studio's SDK Manager install a google_apis system image for this machine's CPU, a platform matching compileSdk in apps/android/gradle/libs.versions.toml, and a JDK 17 or newer. Already done when `bash apps/android/scripts/emu.sh image` prints `system image installed: …` (it only reads the SDK directory; it creates and starts nothing); mark the step done then.",
+      "why": "The emulator script creates the project's AVDs from an installed image and never downloads one.",
+      "leadTime": "minutes (a few GB of download)",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "node tools/gloop/doctor.mjs --allocate",
+    "node tools/gloop/check.mjs --gate android-unit",
+    "bash apps/android/scripts/emu.sh create phone && bash apps/android/scripts/emu.sh create tablet",
+    "node tools/gloop/check.mjs --gate android-ui-phone --gate android-ui-tablet"
+  ],
+  "tools": [
+    {
+      "name": "java",
+      "check": "java -version",
+      "why": "Gradle needs a JDK 17 or newer",
+      "verified": "21",
+      "install": "install a JDK 17+ (for example Temurin) or use the one bundled with Android Studio via JAVA_HOME"
+    },
+    {
+      "name": "adb",
+      "check": "adb --version",
+      "why": "installs and runs the test APKs; the scripts use the copy under the Android SDK (ANDROID_HOME, `androidSdk` in gloop.local.json, or the platform default), so PATH is only for hand use",
+      "optional": true
+    },
+    {
+      "name": "emulator",
+      "check": "emulator -version",
+      "why": "runs this project's own AVDs; the scripts use the copy under the Android SDK",
+      "optional": true
+    }
+  ],
+  "defaults": {
+    "androidPackage": {
+      "value": "com.example.{{APP_SLUG_COMPACT}}",
+      "placeholder": true
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "parity",
+  "version": "0.1.0",
+  "summary": "Keeps two native apps from drifting: a table pairing each user-visible behaviour's iOS test with its Android test, a check that blocks one-sided fixes, and shared test vectors read by both platforms' unit tests.",
+  "trigger": "the second platform gets its first user-visible behaviour",
+  "requires": ["core", "ios", "android"],
+  "platform": "any",
+  "files": [
+    {"from": "files/tools", "to": "tools/gloop", "kind": "engine"},
+    {"from": "files/docs", "to": "docs", "kind": "seed"},
+    {"from": "files/shared", "to": "shared", "kind": "seed"},
+    {"from": "files/ios", "to": "apps/ios", "kind": "seed"},
+    {"from": "files/android", "to": "apps/android", "kind": "seed"}
+  ],
+  "gates": {
+    "gates": {
+      "parity": {"cmd": "node tools/gloop/parity.mjs check", "level": "fast"},
+      "parity-pr": {"cmd": "node tools/gloop/parity.mjs pr", "level": "fast"}
+    },
+    "paths": [
+      {"match": "docs/parity/**", "gates": ["parity"]},
+      {"match": "shared/vectors/**", "gates": ["parity", "ios-unit", "android-unit"]},
+      {"match": "apps/ios/**", "gates": ["parity", "parity-pr"]},
+      {"match": "apps/android/**", "gates": ["parity", "parity-pr"]}
+    ]
+  },
+  "local": {"keys": []},
+  "agentsMd": "AGENTS.snippet.md",
+  "after": [
+    "node tools/gloop/parity.mjs check",
+    "node tools/gloop/check.mjs --gate parity --gate ios-unit --gate android-unit"
+  ]
+}

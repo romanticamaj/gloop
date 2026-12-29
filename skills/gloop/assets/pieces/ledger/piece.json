@@ -1,0 +1,100 @@
+{
+  "name": "ledger",
+  "version": "0.1.0",
+  "summary": "Deployed-equals-repo ledger for functions, Workers, migrations and required secret names; the deploy wrapper for functions and Workers (also the rollback); live function diff; production migration apply with version checks; rollout file template. Every script that changes production checks for the owner's go itself.",
+  "trigger": "the first function, Worker or migration is about to be deployed",
+  "requires": [
+    "core",
+    "backend"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/ledger.mjs",
+      "to": "tools/gloop/ledger.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/fn-live-diff.sh",
+      "to": "tools/gloop/fn-live-diff.sh",
+      "kind": "engine"
+    },
+    {
+      "from": "files/prod-migrations.sh",
+      "to": "tools/gloop/prod-migrations.sh",
+      "kind": "engine"
+    },
+    {
+      "from": "files/backend-deploy.mjs",
+      "to": "tools/gloop/backend-deploy.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/rollouts/TEMPLATE.md",
+      "to": "ops/rollouts/TEMPLATE.md",
+      "kind": "seed"
+    }
+  ],
+  "local": {
+    "keys": [
+      {
+        "key": "supabaseProjectRef",
+        "shape": "string",
+        "why": "the hosted project's ref; read by backend-deploy.mjs and fn-live-diff.sh, never typed on a command line"
+      },
+      {
+        "key": "supabaseLinkDir",
+        "shape": "path",
+        "why": "a directory OUTSIDE the repo that the owner linked to the hosted project; prod-migrations.sh works through it",
+        "step": "ledger-link-dir"
+      }
+    ]
+  },
+  "permissions": {
+    "ask": [
+      "Bash(bash tools/gloop/prod-migrations.sh apply *)"
+    ],
+    "deny": []
+  },
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "ledger-link-dir",
+      "text": "Create a directory outside the repository, run `supabase link --project-ref <ref> --workdir <that directory>` in your own terminal, and put its path in gloop.local.json as `supabaseLinkDir`.",
+      "why": "Production migrations go through the CLI's management API, which needs a linked directory. Keeping it outside the repo means no checkout, worktree or test can reach production by default.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": "bash tools/gloop/prod-migrations.sh list"
+    }
+  ],
+  "after": [
+    "node tools/gloop/ledger.mjs --list",
+    "node tools/gloop/ledger.mjs --check   (exit 1 listing what was never recorded is the expected first result when the backend already has functions or migrations)",
+    "bash tools/gloop/prod-migrations.sh list   (exit 1 until the owner step ledger-link-dir is done)",
+    "node tools/gloop/backend-deploy.mjs fn health --dry-run   (prints the deploy command; deploys nothing)"
+  ],
+  "tools": [
+    {
+      "name": "supabase",
+      "check": "supabase --version",
+      "why": "deploys functions, downloads live function source and runs production migrations",
+      "npx": true,
+      "verified": "2.101",
+      "install": "brew install supabase/tap/supabase"
+    },
+    {
+      "name": "wrangler",
+      "check": "wrangler --version",
+      "why": "deploys Workers; needed only when the backend has one",
+      "optional": true,
+      "npx": true
+    }
+  ],
+  "readOnly": [
+    "prod-migrations.sh list",
+    "fn-live-diff.sh",
+    "ledger.mjs --check",
+    "ledger.mjs --list",
+    "ledger.mjs --pending"
+  ]
+}

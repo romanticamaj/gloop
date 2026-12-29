@@ -1,0 +1,165 @@
+{
+  "name": "core",
+  "version": "0.1.0",
+  "summary": "Check runner, stamps, watchdog, locks, consent gate and guard hook, doctor, worktree helper, commit checks, meta-tests, AGENTS.md skeleton (with CLAUDE.md and GEMINI.md pointing at it), setup state.",
+  "trigger": "day 0 (installed by init)",
+  "requires": [],
+  "platform": "any",
+  "files": [
+    {"from": "files/tools", "to": "tools/gloop", "kind": "engine"},
+    {"from": "files/AGENTS.md", "to": "AGENTS.md", "kind": "seed"},
+    {"from": "files/CLAUDE.md", "to": "CLAUDE.md", "kind": "seed"},
+    {"from": "files/GEMINI.md", "to": "GEMINI.md", "kind": "seed"},
+    {"from": "files/docs", "to": "docs", "kind": "seed"},
+    {"from": "files/ops", "to": "ops", "kind": "seed"},
+    {"from": "files/gitattributes", "to": ".gitattributes", "kind": "seed"}
+  ],
+  "gates": {
+    "gates": {
+      "meta": {"cmd": "node --test --test-reporter=spec tools/gloop/test/*.test.mjs", "level": "fast"},
+      "commits": {"cmd": "node tools/gloop/commit-check.mjs", "level": "fast"}
+    },
+    "paths": [
+      {"match": "tools/gloop/**", "gates": ["meta"]},
+      {"match": "gates.json", "gates": ["meta"]},
+      {"match": "gloop.config.json", "gates": ["meta"]},
+      {"match": "AGENTS.md", "gates": ["meta"]},
+      {"match": "CLAUDE.md", "gates": ["meta"]},
+      {"match": "GEMINI.md", "gates": ["meta"]},
+      {"match": ".claude/**", "gates": ["meta"]},
+      {"match": ".codex/**", "gates": ["meta"]},
+      {"match": ".gemini/**", "gates": ["meta"]},
+      {"match": ".gitignore", "gates": ["meta"]},
+      {"match": ".gitattributes", "gates": ["meta"]},
+      {"match": "docs/**", "gates": []},
+      {"match": "ops/**", "gates": []}
+    ],
+    "always": ["meta", "commits"]
+  },
+  "config": {
+    "branches": {"integration": "dev", "production": "main"},
+    "agentsMd": {"maxLines": 160},
+    "doctor": {"minFreeGb": 15, "maxLoadPerCpu": 1.5},
+    "worktree": {"link": [], "afterNew": [], "beforeRm": []}
+  },
+  "local": {"keys": []},
+  "guard": {
+    "providers": ["supabase", "vercel", "cloudflare", "firebase", "netlify"],
+    "connectorTools": {"github": ["merge_*", "*_merge", "push_files", "create_or_update_file", "create_file", "update_file", "delete_file", "*_ref", "*_reference", "*branch_protection*", "*ruleset*", "run_workflow", "actions_run_trigger", "trigger_workflow*", "dispatch_workflow*", "*workflow_dispatch*", "*repository_dispatch*"]},
+    "connectorReads": ["generate_typescript_types", "query_logs", "query_observability_metrics", "developerknowledge_answer_query"]
+  },
+  "tools": [
+    {"name": "git", "check": "git --version", "why": "everything: stamps are tree hashes, status is derived from history"},
+    {"name": "node", "check": "node --version", "why": "the engine scripts (Node 20 or newer)"},
+    {"name": "bash", "check": "bash --version", "why": "gates, locks and the watchdog"},
+    {"name": "perl", "check": "perl -v", "why": "with-locks.sh starts each gate in its own process group"},
+    {"name": "gh", "check": "gh --version", "why": "owner-step checks against the remote (branch protection, repository settings)", "optional": true}
+  ],
+  "permissions": {
+    "ask": [
+      "Bash(node tools/gloop/go.mjs --go *)",
+      "Bash(node ./tools/gloop/go.mjs --go *)",
+      "Bash(node */tools/gloop/go.mjs --go *)",
+      "Bash(supabase functions deploy *)",
+      "Bash(npx supabase functions deploy *)",
+      "Bash(supabase db push *)",
+      "Bash(npx supabase db push *)",
+      "Bash(supabase db reset --linked *)",
+      "Bash(supabase secrets set *)",
+      "Bash(npx supabase secrets set *)",
+      "Bash(supabase secrets unset *)",
+      "Bash(wrangler deploy *)",
+      "Bash(npx wrangler deploy *)",
+      "Bash(wrangler secret put *)",
+      "Bash(wrangler secret bulk *)",
+      "Bash(wrangler secret delete *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh workflow run *)",
+      "Bash(gh secret set *)",
+      "Bash(wrangler rollback *)",
+      "Bash(vercel deploy *)",
+      "Bash(npx vercel deploy *)",
+      "Bash(vercel --prod *)",
+      "Bash(vercel promote *)",
+      "Bash(vercel env add *)",
+      "Bash(vercel env rm *)",
+      "Bash(fastlane *)",
+      "Bash(bundle exec fastlane *)",
+      "Bash(git push * {{PRODUCTION_BRANCH}})",
+      "Bash(git push * {{PRODUCTION_BRANCH}} *)",
+      "Bash(git push * *:{{PRODUCTION_BRANCH}})",
+      "Bash(git push * *:{{PRODUCTION_BRANCH}} *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/*.p8)",
+      "Read(./**/*.jks)",
+      "Read(./**/*.keystore)",
+      "Read(./**/key.properties)",
+      "Read(./**/*service-account*.json)",
+      "Read(./**/*.p12)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.mobileprovision)",
+      "Read(./**/.dev.vars)",
+      "Read(~/.appstoreconnect/**)",
+      "Read(~/.playstore/**)",
+      "Read(~/.{{APP_SLUG}}/**)"
+    ]
+  },
+  "settings": {
+    "hooks": {
+      "PreToolUse": [
+        {"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/gloop/guard.mjs\""}]},
+        {"matcher": "mcp__.*", "hooks": [{"type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/gloop/guard.mjs\""}]}
+      ]
+    }
+  },
+  "agentFiles": {
+    ".codex/hooks.json": {
+      "hooks": {
+        "PreToolUse": [
+          {"matcher": "^(Bash|apply_patch)$|^mcp__", "hooks": [{"type": "command", "command": "node \"$(git rev-parse --show-toplevel)/tools/gloop/agent-hook.mjs\" codex", "timeout": 30, "statusMessage": "gloop guard"}]}
+        ]
+      }
+    },
+    ".gemini/settings.json": {
+      "hooks": {
+        "BeforeTool": [
+          {"matcher": "^(run_shell_command|write_file|replace)$|^mcp_", "hooks": [{"name": "gloop-guard", "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/tools/gloop/agent-hook.mjs\" gemini", "timeout": 30000}]}
+        ]
+      }
+    }
+  },
+  "gitignore": [
+    "gloop.local.json",
+    ".gloop/",
+    ".env",
+    ".env.*",
+    "!.env.example",
+    "*.p8",
+    "*.jks",
+    "*.keystore",
+    "key.properties",
+    "*service-account*.json",
+    "*.p12",
+    "*.pem",
+    "*.mobileprovision",
+    ".dev.vars",
+    ".vercel/",
+    "node_modules",
+    ".DS_Store"
+  ],
+  "ownerSteps": [
+    {"id": "git-remote", "text": "Create the remote repository, add it as `origin`, and make `{{INTEGRATION_BRANCH}}` its default branch.", "why": "Features land on {{INTEGRATION_BRANCH}}; `{{PRODUCTION_BRANCH}}` moves only at a release.", "leadTime": "minutes", "irreversible": false, "verify": "git remote get-url origin"},
+    {"id": "branch-protection", "text": "Protect `{{PRODUCTION_BRANCH}}` on the remote so that the login the agent uses on this machine cannot move it alone: require a pull request with one approval from a person, or restrict pushes to a separate release identity; no force pushes, and no bypass for administrators. If you are the only person and you want the agent to release with your own login, say so knowingly and record it in docs/decisions.md: then nothing on the remote stops a wrong push.", "why": "This is the real boundary for production. The local guard hook only catches accidents, and the agent can edit it.", "leadTime": "minutes", "irreversible": false, "verify": "gh api repos/{owner}/{repo}/branches/{{PRODUCTION_BRANCH}}/protection"},
+    {"id": "consent-prompts", "text": "Release only from a session where permission prompts are on. When an agent runs `node tools/gloop/go.mjs --go …` as a command, the guard hook and the ask rule in `.claude/settings.json` make the harness ask you first; answering that prompt is your consent, so read the command it shows. A go line inside a script file is never shown to you: go.mjs refuses it unless you run that script yourself in a terminal. In a session started with prompts bypassed there is no person in the loop: the hook refuses every go there. Do not deploy, upload or push to `{{PRODUCTION_BRANCH}}` from such a session by another route.", "why": "The text after --go is written by the agent; only the prompt is answered by you.", "leadTime": "minutes", "irreversible": false, "verify": null},
+    {"id": "commit-email", "text": "Pin the commit e-mail for this repo to the account the hosting provider knows: git config --local user.email <address>.", "why": "Hosting providers silently refuse to deploy commits from an author they do not know.", "leadTime": "minutes", "irreversible": false, "verify": "git config --local user.email"}
+  ],
+  "after": [
+    "node tools/gloop/doctor.mjs",
+    "node tools/gloop/check.mjs --all"
+  ]
+}

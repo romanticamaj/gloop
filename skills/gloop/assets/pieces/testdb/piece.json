@@ -1,0 +1,125 @@
+{
+  "name": "testdb",
+  "version": "0.1.0",
+  "summary": "Disposable Postgres on a Docker context for migration and RLS tests: up, migrate, SQL tests run as different roles and JWT claims, removed afterwards; refuses any target outside the test allow-list.",
+  "trigger": "the first migration file exists",
+  "requires": [
+    "core",
+    "backend"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/testdb.sh",
+      "to": "tools/gloop/testdb.sh",
+      "kind": "engine"
+    },
+    {
+      "from": "files/testdb-bootstrap.sql",
+      "to": "tools/gloop/testdb-bootstrap.sql",
+      "kind": "engine"
+    },
+    {
+      "from": "files/000_rls_example.sql",
+      "to": "backend/supabase/tests/000_rls_example.sql",
+      "kind": "seed"
+    }
+  ],
+  "gates": {
+    "gates": {
+      "testdb": {
+        "cmd": "bash tools/gloop/testdb.sh run",
+        "level": "fast",
+        "locks": [
+          "testdb"
+        ],
+        "stallSec": 180,
+        "maxSec": 900
+      }
+    },
+    "paths": [
+      {
+        "match": "backend/supabase/migrations/**",
+        "gates": [
+          "testdb"
+        ]
+      },
+      {
+        "match": "backend/supabase/tests/**",
+        "gates": [
+          "testdb"
+        ]
+      },
+      {
+        "match": "tools/gloop/testdb*",
+        "gates": [
+          "testdb"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "testdb": {
+      "image": "postgres:17-alpine",
+      "user": "postgres",
+      "migrationsDir": "backend/supabase/migrations",
+      "testsDir": "backend/supabase/tests"
+    }
+  },
+  "local": {
+    "keys": [
+      {
+        "key": "dockerContext",
+        "shape": "string",
+        "why": "the Docker context that may run test containers (`docker context ls`)",
+        "step": "testdb-docker-host"
+      },
+      {
+        "key": "dockerHost",
+        "shape": "host",
+        "why": "the address where that Docker host's published ports are reachable: 127.0.0.1 for a local daemon; for an ssh:// context the HostName that `ssh -G <alias>` prints, never the ssh alias itself",
+        "step": "testdb-docker-host",
+        "probe": {
+          "portKey": "testdbPort"
+        }
+      },
+      {
+        "key": "testdbAllowEndpoints",
+        "shape": "list",
+        "why": "a JSON list with the endpoint of that context, exactly as `docker context inspect <context>` prints it under Endpoints.docker.Host",
+        "step": "testdb-docker-host"
+      }
+    ],
+    "allocate": {
+      "testdbPort": {
+        "type": "port"
+      }
+    }
+  },
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "testdb-docker-host",
+      "text": "The owner says which Docker context may run test containers. Three keys then go into gloop.local.json (untracked; never in a tracked file). The agent writes two of them from what the owner said: node <skill>/scripts/gloop.mjs set --local dockerContext=<context name> testdbAllowEndpoints=<Endpoints.docker.Host from `docker context inspect <context>`>. The owner writes the third by hand, because the guard reads it as policy and `set --local` refuses it: \"dockerHost\": \"<address>\". dockerHost is where that host's published ports are reachable: 127.0.0.1 for a local daemon; for an ssh://<alias> context it is the line `hostname` of `ssh -G <alias>` (an address or DNS name), not the alias. Check with: node tools/gloop/doctor.mjs --probe",
+      "why": "The test database script starts, migrates and deletes containers; it refuses every Docker endpoint you did not list as a test host.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": "bash tools/gloop/testdb.sh status"
+    }
+  ],
+  "after": [
+    "node tools/gloop/doctor.mjs --allocate",
+    "node tools/gloop/doctor.mjs --probe",
+    "bash tools/gloop/testdb.sh run"
+  ],
+  "tools": [
+    {
+      "name": "docker",
+      "check": "docker --version",
+      "why": "starts and removes the disposable database container (a CLI is enough; the daemon may be on another host)"
+    }
+  ],
+  "readOnly": [
+    "testdb.sh status"
+  ]
+}

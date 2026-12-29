@@ -1,0 +1,42 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: self-tests (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Git identity for the test repositories
+        run: |
+          git config --global user.name "gloop tests"
+          git config --global user.email "gloop-tests@users.noreply.github.com"
+          git config --global init.defaultBranch main
+      - name: Validate every piece and run every self-test
+        run: bash test.sh
+      - name: Show the failing logs
+        if: failure()
+        run: |
+          for f in "${TMPDIR:-/tmp}"/gloop-test-*.log; do
+            if grep -q "^not ok" "$f"; then echo "::group::$f"; grep -B2 -A40 "^not ok" "$f" | head -300; echo "::endgroup::"; fi
+          done

@@ -1,0 +1,13 @@
+# iOS store lanes. Nothing here is filled in by the installer: the bundle id is read from gloop.config.json
+# (`bundleId`) every time a lane runs, and refused unless it has the shape of a bundle id. No credential lives in
+# the repo: the App Store Connect API key is read from the machine (see the Fastfile header). The Apple team id
+# has one home: `appleTeamId` in gloop.local.json.
+require "json"
+gloop_root = ENV["GLOOP_ROOT"].to_s.empty? ? File.expand_path("../../..", Dir.pwd) : ENV["GLOOP_ROOT"]
+gloop_config = File.join(gloop_root, "gloop.config.json")
+raise "Appfile: #{gloop_config} is missing; lanes run through tools/gloop/store.mjs from inside the project" unless File.exist?(gloop_config)
+gloop_bundle_id = JSON.parse(File.read(gloop_config))["bundleId"].to_s
+unless gloop_bundle_id.match?(/\A[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+\z/) && gloop_bundle_id.length <= 155
+  raise "Appfile: bundleId in gloop.config.json is not a bundle id (letters, digits and hyphens in dot-separated parts)"
+end
+app_identifier(gloop_bundle_id)

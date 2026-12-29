@@ -1,0 +1,5 @@
+{
+  "name": "gloop",
+  "version": "0.1.0",
+  "description": "Start and run a product repo with a coding agent: scaffold a mobile app, backend and website with a test harness the agent can run unattended, build features in a verified loop across sessions, and deploy or release from the command line only after the owner says go."
+}

@@ -1,0 +1,35 @@
+name: Something did not work
+description: A script failed, a check was wrong, or the skill text sent the agent the wrong way
+labels: [bug]
+body:
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Coding agent
+      options: [Claude Code, Codex CLI, Gemini CLI, Cursor, OpenCode, GitHub Copilot CLI, Other]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Agent version, Node version, operating system, and the gloop version from `tools/gloop/engine.lock.json` or the plugin manifest
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you ran and what happened
+      description: The command or the request, and the output. Remove keys, tokens, account names and private paths first.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: input
+    id: pieces
+    attributes:
+      label: Installed pieces
+      description: Output of `node tools/gloop/conf.mjs get pieces`, or the piece names

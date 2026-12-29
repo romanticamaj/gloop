@@ -1,0 +1,6 @@
+# Scripts and data files keep LF on every machine: a CRLF checkout breaks bash scripts and changes file hashes.
+*.sh text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.md text eol=lf

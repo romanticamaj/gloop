@@ -1,0 +1,91 @@
+{
+  "name": "milestones",
+  "version": "0.1.0",
+  "summary": "Milestone manifests over the feature manifests (human gates, exit criteria, kill criterion), derived milestone status, a run plan with its agent count, and a Workflow script plus project skill that run a milestone with subagents.",
+  "trigger": "more than about 10 features, or more than one session working at a time",
+  "requires": [
+    "core",
+    "features"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/milestones.mjs",
+      "to": "tools/gloop/milestones.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/milestones.meta.test.mjs",
+      "to": "tools/gloop/test/milestones.meta.test.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/gloop-milestone.js",
+      "to": ".claude/workflows/gloop-milestone.js",
+      "kind": "engine"
+    },
+    {
+      "from": "files/skill/milestone-skill.md",
+      "to": ".claude/skills/gloop-milestone/SKILL.md",
+      "kind": "engine"
+    },
+    {
+      "from": "files/milestones/README.md",
+      "to": "milestones/README.md",
+      "kind": "seed"
+    }
+  ],
+  "gates": {
+    "gates": {},
+    "paths": [
+      {
+        "match": "milestones/**",
+        "gates": []
+      }
+    ]
+  },
+  "config": {
+    "milestones": {
+      "order": [],
+      "land": "agent",
+      "landing": "merge",
+      "pushIntegration": false,
+      "maxRounds": {
+        "low": 1,
+        "normal": 2,
+        "high": 2
+      },
+      "budgetFloor": 300000,
+      "models": {
+        "plan": null,
+        "build": null,
+        "verify": null,
+        "review": null,
+        "land": null
+      },
+      "scheduledHealth": []
+    }
+  },
+  "local": {
+    "keys": []
+  },
+  "permissions": {
+    "ask": [],
+    "deny": []
+  },
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "workflow-size",
+      "text": "In Claude Code /config, raise \"Dynamic workflow size\" to at least the maximum that `node tools/gloop/milestones.mjs preflight <milestone>` prints as \"Expected agents\".",
+      "why": "A milestone run uses 4 to 11 agents per feature; the default size stops it part-way.",
+      "leadTime": "1 minute",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "node tools/gloop/milestones.mjs validate",
+    "node --test tools/gloop/test/milestones.meta.test.mjs"
+  ]
+}

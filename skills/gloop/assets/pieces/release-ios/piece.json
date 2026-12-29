@@ -1,0 +1,146 @@
+{
+  "name": "release-ios",
+  "version": "0.1.0",
+  "summary": "TestFlight lanes that reuse the machine-level App Store Connect API key: check, confirm (is build <n> in the store?), build, upload, beta (internal testers), beta_external and external (external testers). A build number is one more than both the store's latest and every number this machine has recorded, so it names one artifact. No lane here has been run against Apple by gloop's own tests; they stop at the first credential check.",
+  "trigger": "the first TestFlight upload is scheduled",
+  "requires": [
+    "core",
+    "release",
+    "ios"
+  ],
+  "platform": "macos",
+  "files": [
+    {
+      "from": "files/fastlane/Fastfile",
+      "to": "apps/ios/fastlane/Fastfile",
+      "kind": "seed"
+    },
+    {
+      "from": "files/fastlane/Appfile",
+      "to": "apps/ios/fastlane/Appfile",
+      "kind": "seed"
+    },
+    {
+      "from": "files/testflight/description.txt",
+      "to": "release/testflight/description.txt",
+      "kind": "seed"
+    },
+    {
+      "from": "files/testflight/review-notes.txt",
+      "to": "release/testflight/review-notes.txt",
+      "kind": "seed"
+    }
+  ],
+  "gates": {
+    "gates": {},
+    "paths": [
+      {
+        "match": "release/**",
+        "gates": []
+      }
+    ]
+  },
+  "config": {},
+  "local": {
+    "keys": [
+      {
+        "key": "ascKeyId",
+        "shape": "string",
+        "optional": true,
+        "why": "which App Store Connect API key to use when the machine has several (the key id, not the key)",
+        "step": "asc-api-key"
+      },
+      {
+        "key": "ascDir",
+        "shape": "path",
+        "optional": true,
+        "why": "where the API key files live when not in ~/.appstoreconnect"
+      },
+      {
+        "key": "testflightExternalGroup",
+        "shape": "string",
+        "optional": true,
+        "why": "the name of the external TestFlight group",
+        "step": "beta-review-contact"
+      }
+    ]
+  },
+  "permissions": {
+    "ask": [],
+    "deny": [
+      "Read(~/.appstoreconnect/**)"
+    ]
+  },
+  "gitignore": [
+    "apps/ios/build/",
+    "apps/ios/fastlane/report.xml",
+    "apps/ios/fastlane/README.md",
+    "*.ipa",
+    "*.xcarchive",
+    "*.mobileprovision"
+  ],
+  "ownerSteps": [
+    {
+      "id": "asc-api-key",
+      "text": "Have an App Store Connect API key of the team that owns {{BUNDLE_ID}} on this Mac, with the App Manager role (the least that can upload a build and manage testers; an Admin key works but can do far more than the lanes need): ASC_KEY_ID and ASC_ISSUER_ID in ~/.appstoreconnect/issuer.env, the .p8 in ~/.appstoreconnect/private_keys/. A key of the same team that is already there is reused as it is. When several keys are there, tell the agent which key id to record as ascKeyId in gloop.local.json. The team id itself is `appleTeamId` in gloop.local.json (owner step ios-team-id).",
+      "why": "Lanes sign and upload with this key. The agent never reads these files; it only records the choice. The key's role is the real limit on what a lane can do.",
+      "leadTime": "none when a key of the right team exists; otherwise minutes, by the account holder",
+      "irreversible": false,
+      "verify": "test -f ~/.appstoreconnect/issuer.env"
+    },
+    {
+      "id": "asc-app-record",
+      "text": "Create the app record in the App Store Connect web console (Apps, +): name, primary language, bundle id {{BUNDLE_ID}}, SKU. Register the bundle id under Identifiers first when it is not offered. Check by running the read-only lane through the consent gate: node tools/gloop/go.mjs --go \"<your words>\" --what \"ios credential check (read-only)\" -- node tools/gloop/store.mjs ios check",
+      "why": "The API cannot create an app record. Never delete a record that has had a build uploaded: its bundle id cannot be used again.",
+      "leadTime": "15 minutes; longer when the app name is taken",
+      "irreversible": true,
+      "verify": null
+    },
+    {
+      "id": "ios-first-version",
+      "text": "Confirm the version of the first upload (MARKETING_VERSION in apps/ios/project.yml, 0.1.0 from the template).",
+      "why": "The first uploaded build fixes the version train: the version can never go down and that build number is used up.",
+      "leadTime": "minutes",
+      "irreversible": true,
+      "verify": "node tools/gloop/version.mjs show"
+    },
+    {
+      "id": "testflight-internal-group",
+      "text": "In TestFlight, create an internal group with automatic distribution and add the testers (they must be App Store Connect users).",
+      "why": "An uploaded build reaches nobody until a group has it.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "beta-review-contact",
+      "text": "Only before the first EXTERNAL build: fill ~/.appstoreconnect/beta-review.env (BETA_CONTACT_FIRST, BETA_CONTACT_LAST, BETA_CONTACT_PHONE, BETA_CONTACT_EMAIL, BETA_FEEDBACK_EMAIL; reusable for every app), create the external group in TestFlight, tell the agent its name (testflightExternalGroup), and write release/testflight/description.txt.",
+      "why": "Beta App Review needs a contact person. It is personal data, so it stays in a machine file the agent does not read.",
+      "leadTime": "about a day of review for the first external build of each version",
+      "irreversible": false,
+      "verify": "test -f ~/.appstoreconnect/beta-review.env"
+    }
+  ],
+  "after": [
+    "ruby -c apps/ios/fastlane/Fastfile",
+    "node tools/gloop/setup.mjs pending",
+    "node tools/gloop/release-summary.mjs --target ios   (exit 1, no go, until the owner steps and the check lane are done)"
+  ],
+  "tools": [
+    {
+      "name": "fastlane",
+      "check": "fastlane --version",
+      "why": "runs the store lanes (only ever through tools/gloop/store.mjs)",
+      "platform": "macos",
+      "verified": "2.242.0",
+      "install": "brew install fastlane"
+    },
+    {
+      "name": "xcodegen",
+      "check": "xcodegen --version",
+      "why": "the build lane generates the Xcode project before archiving",
+      "platform": "macos",
+      "install": "brew install xcodegen"
+    }
+  ]
+}

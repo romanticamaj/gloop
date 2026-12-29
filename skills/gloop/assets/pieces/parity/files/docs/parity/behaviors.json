@@ -1,0 +1,11 @@
+{
+  "note": "One row per behaviour a user can see. Each row names the test that locks it on iOS and the test that locks it on Android, written <file>#<test function>. A behaviour that exists on one platform only is written with onlyOn and a reason. Checked by: node tools/gloop/parity.mjs check",
+  "behaviors": [
+    {
+      "id": "home.showsInjectedToday",
+      "behavior": "The home screen shows today's date and the days left in the year.",
+      "ios": "apps/ios/AppUITests/HomeUITests.swift#testShowsInjectedToday",
+      "android": "apps/android/app/src/androidTest/kotlin/HomeTest.kt#showsInjectedToday"
+    }
+  ]
+}

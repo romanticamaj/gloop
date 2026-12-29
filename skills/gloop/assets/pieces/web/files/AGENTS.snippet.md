@@ -1,0 +1,7 @@
+### Website (`web/`)
+- Unit tests are `web/test/unit/*.test.mjs` (gate `web-unit`). The e2e gate builds for production and serves that build on a free port; never test against the dev server. [enforced: web/scripts/e2e-gate.sh]
+- Every build writes `web/public/version.json` (commit, built_at, tree, dirty, source). Keep the writer first in the `build` and `dev` scripts. [enforced: web/test/unit/build-identity.test.mjs]
+- After a release run `node tools/gloop/prod-check.mjs --wait 300` (the address is `web.url` in gloop.config.json). Red means not verified: tell the owner, do not roll back by yourself. A pass that prints `OK (commit only)` is weaker (the host built without a git checkout): report it as "commit only". [enforced: tools/gloop/prod-check.mjs]
+- The host builds only when a path in `web/deploy.config.json` `sitePaths` changed; add a path there when a new folder feeds the site. [enforced: web/scripts/ignore-build.mjs]
+- Preview deployments are off, or use the test backend. Production keys never go into the Preview environment. [enforced: web/scripts/deploy-rules.mjs]
+- The website deploys when `{{PRODUCTION_BRANCH}}` moves; only the release procedure (`gloop-ship`) moves it, and host CLI deploys go through `tools/gloop/go.mjs`. The hook catches the usual spellings of a direct push or deploy; the real boundary is branch protection on the remote. [enforced: tools/gloop/guard.mjs]

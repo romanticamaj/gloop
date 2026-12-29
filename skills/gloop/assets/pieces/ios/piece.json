@@ -1,0 +1,170 @@
+{
+  "name": "ios",
+  "version": "0.1.0",
+  "summary": "Native iOS app skeleton (XcodeGen + SwiftUI) with the project's own simulators, launch-argument test hooks, an accessibility-id scheme, and unit and UI test runners that fail on zero tests.",
+  "trigger": "the product has an iOS app",
+  "requires": [
+    "core",
+    "fixture"
+  ],
+  "platform": "macos",
+  "files": [
+    {
+      "from": "files/app",
+      "to": "apps/ios",
+      "kind": "seed"
+    },
+    {
+      "from": "files/scripts",
+      "to": "apps/ios/scripts",
+      "kind": "engine"
+    }
+  ],
+  "gates": {
+    "gates": {
+      "ios-unit": {
+        "cmd": "bash apps/ios/scripts/unit.sh",
+        "level": "fast",
+        "locks": [
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 600,
+        "maxSec": 1800
+      },
+      "ios-ui-phone": {
+        "cmd": "bash apps/ios/scripts/ui-test.sh phone",
+        "level": "device",
+        "locks": [
+          "sim-phone",
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 900,
+        "maxSec": 5400
+      },
+      "ios-ui-tablet": {
+        "cmd": "bash apps/ios/scripts/ui-test.sh tablet",
+        "level": "device",
+        "locks": [
+          "sim-tablet",
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 900,
+        "maxSec": 5400
+      }
+    },
+    "paths": [
+      {
+        "match": "apps/ios/**",
+        "gates": [
+          "ios-unit",
+          "ios-ui-phone",
+          "ios-ui-tablet"
+        ]
+      },
+      {
+        "match": "fixtures/**",
+        "gates": [
+          "ios-ui-phone",
+          "ios-ui-tablet"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "idPrefix": "{{APP_SLUG}}",
+    "argPrefix": "{{APP_SLUG}}"
+  },
+  "local": {
+    "keys": [
+      {
+        "key": "appleTeamId",
+        "shape": "string",
+        "optional": true,
+        "why": "the 10-character Apple team id; needed for a build that leaves the simulator",
+        "step": "ios-team-id"
+      }
+    ],
+    "allocate": {
+      "iosSimPhone": {
+        "type": "simulator",
+        "name": "{{APP_NAME}} iPhone"
+      },
+      "iosSimTablet": {
+        "type": "simulator",
+        "name": "{{APP_NAME}} iPad"
+      },
+      "fixturePortIos": {
+        "type": "port"
+      }
+    }
+  },
+  "gitignore": [
+    "apps/ios/*.xcodeproj/",
+    "apps/ios/Packages/*/.build/",
+    "apps/ios/DerivedData/",
+    "xcuserdata/"
+  ],
+  "agentsMd": "AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "ios-bundle-id",
+      "text": "Choose the iOS bundle id (reverse-DNS, for example com.acme.app). The scaffold uses the placeholder com.example.<slug without dashes> until you do. Set it with: node <skill>/scripts/gloop.mjs set bundleId=<id> (it rewrites apps/ios/project.yml and every other seed file that holds the old value).",
+      "why": "The bundle id cannot be changed after the first upload to App Store Connect, and a deleted app record makes its bundle id unusable for good.",
+      "leadTime": "minutes",
+      "irreversible": true,
+      "verify": "node tools/gloop/conf.mjs final bundleId"
+    },
+    {
+      "id": "ios-team-id",
+      "text": "Enrol in the Apple Developer Program if you have not, then put the 10-character team id into gloop.local.json as `appleTeamId` (untracked; an account fact never goes into a tracked file). To run a debug build on your own phone from Xcode, choose the team in Xcode's Signing pane on your machine; do not commit that change.",
+      "why": "Simulator builds work without it; a build for a real device or for TestFlight does not.",
+      "leadTime": "enrolment takes from a day to two weeks",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "node tools/gloop/doctor.mjs --allocate",
+    "node tools/gloop/check.mjs --gate ios-unit",
+    "node tools/gloop/check.mjs --gate ios-ui-phone --gate ios-ui-tablet"
+  ],
+  "tools": [
+    {
+      "name": "xcodebuild",
+      "check": "xcodebuild -version",
+      "why": "builds the app and runs the unit and UI tests",
+      "platform": "macos",
+      "verified": "Xcode 26",
+      "install": "install Xcode from the App Store, then open it once"
+    },
+    {
+      "name": "simctl",
+      "check": "xcrun simctl help",
+      "why": "creates and boots this project's own simulators",
+      "platform": "macos"
+    },
+    {
+      "name": "xcodegen",
+      "check": "xcodegen --version",
+      "why": "generates the Xcode project from apps/ios/project.yml before every run",
+      "platform": "macos",
+      "verified": "2.45",
+      "install": "brew install xcodegen"
+    },
+    {
+      "name": "swift",
+      "check": "swift --version",
+      "why": "runs the Domain package's unit tests (gate ios-unit)",
+      "platform": "macos"
+    }
+  ],
+  "defaults": {
+    "bundleId": {
+      "value": "com.example.{{APP_SLUG_COMPACT}}",
+      "placeholder": true
+    }
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug only: allows plain http to the local fixture server. Release builds do not contain this file.
+     Keep it a base-config. A domain-config makes some HTTP clients fail every TLS request in debug builds
+     ("Domain specific configurations require that hostname aware checkServerTrusted is used"). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

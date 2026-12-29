@@ -1,0 +1,1 @@
+Notes for Beta App Review: how to reach the main features, and whether sign-in is needed. Never put a password in this file; a reviewer account is entered by the owner in the App Store Connect web console.

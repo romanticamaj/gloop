@@ -1,0 +1,48 @@
+{
+  "name": "nightly",
+  "version": "0.1.0",
+  "summary": "A launchd job that runs every gate on the integration branch head each night in a detached worktree, in a free time slot, under the machine-wide lock, and writes a dated report. Install and uninstall need the owner's go; uninstall removes only the files install recorded.",
+  "trigger": "landing runs only the gates selected by path, so nothing runs every gate regularly any more",
+  "requires": [
+    "core"
+  ],
+  "platform": "macos",
+  "files": [
+    {
+      "from": "files/nightly.mjs",
+      "to": "tools/gloop/nightly.mjs",
+      "kind": "engine"
+    }
+  ],
+  "gates": {
+    "gates": {},
+    "paths": []
+  },
+  "config": {
+    "nightly": {
+      "latestHour": 7,
+      "remote": "origin"
+    }
+  },
+  "local": {
+    "keys": []
+  },
+  "permissions": {
+    "ask": [],
+    "deny": []
+  },
+  "ownerSteps": [],
+  "after": [
+    "node tools/gloop/nightly.mjs run --dry-run",
+    "node tools/gloop/nightly.mjs install --dry-run   (shows the slot it would take and the plist; writes nothing)",
+    "ask the owner, then: node tools/gloop/go.mjs --go \"<owner's words>\" --what \"install the nightly check (LaunchAgent)\" -- node tools/gloop/nightly.mjs install",
+    "node tools/gloop/nightly.mjs status",
+    "to remove it later (also asked): node tools/gloop/go.mjs --go \"<owner's words>\" --what \"remove the nightly check\" -- node tools/gloop/nightly.mjs uninstall"
+  ],
+  "readOnly": [
+    "nightly.mjs status",
+    "nightly.mjs run --dry-run",
+    "nightly.mjs install --dry-run",
+    "nightly.mjs uninstall --dry-run"
+  ]
+}

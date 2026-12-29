@@ -1,0 +1,151 @@
+{
+  "name": "release-android",
+  "version": "0.1.0",
+  "summary": "Play lanes: check, status, build, internal and closed upload (first_release:true = draft plus console steps, otherwise completed), versionCode guard, track-state report, release signing from a key.properties outside the repo. No lane here has been run against Google Play by gloop's own tests; they stop at the first credential check.",
+  "trigger": "the first Play upload is scheduled",
+  "requires": [
+    "core",
+    "release",
+    "android"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/fastlane/Fastfile",
+      "to": "apps/android/fastlane/Fastfile",
+      "kind": "seed"
+    },
+    {
+      "from": "files/fastlane/Appfile",
+      "to": "apps/android/fastlane/Appfile",
+      "kind": "seed"
+    },
+    {
+      "from": "files/app/release-signing.gradle",
+      "to": "apps/android/app/release-signing.gradle",
+      "kind": "seed"
+    }
+  ],
+  "gates": {
+    "gates": {},
+    "paths": []
+  },
+  "config": {},
+  "local": {
+    "keys": [
+      {
+        "key": "playServiceAccount",
+        "shape": "path",
+        "optional": true,
+        "why": "where the Play service account file lives when not in ~/.{{APP_SLUG}}/android/",
+        "step": "play-service-account"
+      },
+      {
+        "key": "androidKeyProperties",
+        "shape": "path",
+        "optional": true,
+        "why": "where key.properties (upload keystore) lives when not in ~/.{{APP_SLUG}}/android/",
+        "step": "android-upload-keystore"
+      }
+    ]
+  },
+  "permissions": {
+    "ask": [],
+    "deny": [
+      "Read(~/.{{APP_SLUG}}/**)"
+    ]
+  },
+  "guard": {
+    "rules": [
+      {"tool": "gradlew", "anyWord": ["publish*"]},
+      {"tool": "gradle", "anyWord": ["publish*"]}
+    ]
+  },
+  "gitignore": [
+    "apps/android/fastlane/report.xml",
+    "apps/android/fastlane/README.md",
+    "apps/android/fastlane/metadata/android/*/changelogs/",
+    "*.aab"
+  ],
+  "ownerSteps": [
+    {
+      "id": "play-app-created",
+      "text": "Create the app in the Play Console with package name {{ANDROID_PACKAGE}} (the name is fixed by the first upload).",
+      "why": "The API cannot create an app. The package name can never be changed or reused.",
+      "leadTime": "minutes; a new developer account first needs identity verification, which takes days",
+      "irreversible": true,
+      "verify": null
+    },
+    {
+      "id": "android-upload-keystore",
+      "text": "Create a NEW upload keystore for this app, in your own terminal so that only you type the passwords: keytool -genkeypair -v -keystore ~/.{{APP_SLUG}}/android/{{APP_SLUG}}-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload. Then write ~/.{{APP_SLUG}}/android/key.properties (storeFile, storePassword, keyAlias, keyPassword), chmod 600 both, and back both up outside the repo.",
+      "why": "Another app's keystore is never reused. The agent never creates, copies or reads a keystore or its passwords.",
+      "leadTime": "10 minutes; a lost upload key means a reset request to Google that takes days",
+      "irreversible": false,
+      "verify": "test -f ~/.{{APP_SLUG}}/android/key.properties"
+    },
+    {
+      "id": "play-first-manual-aab",
+      "text": "Upload the first signed AAB by hand in the Play Console (Testing, Internal testing, Create new release) and accept Play App Signing. The agent builds the AAB with the build lane and tells you its path.",
+      "why": "The publishing API does not work for a package until one bundle has been uploaded in the console.",
+      "leadTime": "15 minutes",
+      "irreversible": true,
+      "verify": null
+    },
+    {
+      "id": "play-service-account",
+      "text": "Decide where the Play service account file lives and put it there: a shared machine-level place (for example ~/.playstore/service-account.json) when one account serves several apps, or a copy in ~/.{{APP_SLUG}}/android/play-service-account.json. If it now sits in another app's directory, you move or copy it; tell the agent the path to record as playServiceAccount.",
+      "why": "Pointing this app at another app's directory couples the two products. The agent records a path and never opens the file.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "play-service-account-access",
+      "text": "In the Play Console (Users and permissions), give the service account access to this app: view app information, and release to testing tracks. Do not grant production release. Check by running the read-only lane through the consent gate: node tools/gloop/go.mjs --go \"<your words>\" --what \"android credential check (read-only)\" -- node tools/gloop/store.mjs android check",
+      "why": "A valid service account still cannot see an app it was not granted. What it is granted here is the real limit on what a lane can do: without production release, no lane and no mistake can publish to production.",
+      "leadTime": "minutes to a day before Google applies it",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "play-app-content",
+      "text": "Before the first CLOSED test: fill the store listing minimum, content rating, target audience, Data safety and the privacy policy address in the Play Console.",
+      "why": "A closed track cannot be rolled out while these are missing. Internal testing does not need them.",
+      "leadTime": "an hour; Google reviews the first closed release for up to a few days",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "play-closed-test-clock",
+      "text": "Personal developer account only: start a closed test with at least 12 testers opted in and keep it running 14 days in a row. Tell the agent the day it started; it is recorded in docs/setup.md with the earliest date to apply for production.",
+      "why": "Google grants production access to personal accounts only after this test. The clock restarts when testers drop below 12.",
+      "leadTime": "14 days at least, plus about a week of review of the production application",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "google-oauth-signing-keys",
+      "text": "Only when the app uses Google sign-in: create OAuth clients (and Firebase SHA fingerprints, and asset links when used) for BOTH the upload key and the Play App Signing key shown under App integrity.",
+      "why": "Sign-in works in debug builds and fails in the build from the store until both fingerprints are registered.",
+      "leadTime": "20 minutes, after the first manual AAB",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "add this as the last line of apps/android/app/build.gradle.kts:  apply(from = \"release-signing.gradle\")",
+    "ruby -c apps/android/fastlane/Fastfile",
+    "node tools/gloop/setup.mjs pending",
+    "node tools/gloop/release-summary.mjs --target android   (exit 1, no go, until the owner steps and the check lane are done)"
+  ],
+  "tools": [
+    {
+      "name": "fastlane",
+      "check": "fastlane --version",
+      "why": "runs the store lanes (only ever through tools/gloop/store.mjs)",
+      "verified": "2.242.0",
+      "install": "brew install fastlane"
+    }
+  ]
+}

@@ -1,0 +1,273 @@
+# iOS store lanes (seeded by gloop piece release-ios; this file is yours to edit afterwards).
+#
+# Never run `fastlane` directly. Every lane talks to App Store Connect, so every lane goes through the consent gate:
+#   node tools/gloop/go.mjs --go "<the owner's words>" --what "<action>" -- node tools/gloop/store.mjs ios <lane> [key:value…]
+#
+#   check                                   read-only: the API key works and can see the bundle id
+#   build                                   Release archive + IPA; build number = one more than both the store's
+#                                           latest for this version and every number this machine already used for it
+#   upload ipa:<absolute path>              upload a recorded IPA; INTERNAL testers only
+#   beta [changelog:"…"]                    build + upload; INTERNAL testers only
+#   beta_external changelog:"…"             build + upload, wait for processing, add the external group, Beta App Review
+#   confirm build:<n>                       read-only: is build <n> of this version in App Store Connect? store.mjs
+#                                           records the answer; it is the way out when an upload ended unclear
+#   external build:<n> changelog:"…"        send an uploaded build to the external group. store.mjs runs it only for a
+#                                           build whose upload is on record (an upload lane that finished, or confirm)
+#   The first upload ever needs first_upload:true (see first_upload_guard below).
+#   store.mjs accepts exactly these lanes and arguments; a lane added here must be added to its table too.
+#
+# Nothing in this file is filled in by the installer. The bundle id comes from gloop.config.json (Appfile), the
+# project name and version from project.yml; each is checked for its shape before it is used.
+# Credentials (machine level, never in the repo; the owner creates them, lanes read them, the agent does not):
+#   key id and issuer id   ASC_KEY_ID / ASC_ISSUER_ID from the environment when set, otherwise from
+#                          ~/.appstoreconnect/issuer.env (lines `export ASC_KEY_ID=…`, `export ASC_ISSUER_ID=…`).
+#                          When several keys exist, gloop.local.json `ascKeyId` chooses one.
+#   private key            ASC_KEY_PATH, otherwise ~/.appstoreconnect/private_keys/AuthKey_<key id>.p8
+#   beta review contact    ~/.appstoreconnect/beta-review.env (BETA_CONTACT_FIRST, BETA_CONTACT_LAST,
+#                          BETA_CONTACT_PHONE, BETA_CONTACT_EMAIL, BETA_FEEDBACK_EMAIL); external testing only
+#   team id                gloop.local.json `appleTeamId` (owner step ios-team-id). That is its only home.
+# The build log shows the key id and the path of the .p8 (xcodebuild prints its arguments); it never shows the key.
+# Not here on purpose: creating the app record (web console only), store listing upload, submitting for review.
+default_platform(:ios)
+require "json"
+
+IOS_DIR = File.expand_path("..", FastlaneCore::FastlaneFolder.path)
+ROOT = ENV["GLOOP_ROOT"] || File.expand_path("../..", IOS_DIR)
+MAIN = ENV["GLOOP_MAIN"] || ROOT
+PROJECT_YML = File.join(IOS_DIR, "project.yml")
+OUT_DIR = File.join(IOS_DIR, "build", "store")
+BUNDLE_ID = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+
+def local_config
+  f = File.join(MAIN, "gloop.local.json")
+  File.exist?(f) ? JSON.parse(File.read(f)) : {}
+end
+
+def project_value(pattern, what)
+  UI.user_error!("Missing #{PROJECT_YML}: install piece `ios` first") unless File.exist?(PROJECT_YML)
+  File.read(PROJECT_YML)[pattern, 1] || UI.user_error!("Cannot read #{what} from project.yml")
+end
+
+def project_name; project_value(/^name:\s*["']?([\w.-]+)/, "the project name (`name:`)"); end
+def marketing_version; project_value(/MARKETING_VERSION:\s*"?(\d+\.\d+\.\d+)/, "MARKETING_VERSION (x.y.z)"); end
+
+# A build number names ONE artifact. The store's latest + 1 is not enough: a build whose upload failed or was never
+# confirmed is not in the store, so the next build would get the same number for a different binary, and a later
+# lane that distributes "build <n>" could not know which of the two Apple holds. store.mjs passes the highest
+# number this machine has recorded for each version (GLOOP_BUILD_FLOORS, JSON {"<version>": <n>}).
+def next_build_number(store_latest, recorded_floor)
+  [Integer(store_latest), Integer(recorded_floor)].max + 1
+end
+
+def recorded_floor(version)
+  raw = ENV["GLOOP_BUILD_FLOORS"].to_s
+  return 0 if raw.empty?
+  v = JSON.parse(raw)[version]
+  v.nil? ? 0 : Integer(v)
+rescue JSON::ParserError, ArgumentError, TypeError
+  UI.user_error!("GLOOP_BUILD_FLOORS is not a map of version to build number; run the lane through tools/gloop/store.mjs")
+end
+
+# One home: gloop.local.json. Not the environment, not project.yml, so two places can never disagree.
+def team_id
+  t = local_config["appleTeamId"].to_s
+  UI.user_error!("No Apple team id: `appleTeamId` in gloop.local.json is missing (owner step ios-team-id)") if t.empty?
+  UI.user_error!("appleTeamId in gloop.local.json is not a team id (10 capital letters and digits)") unless t.match?(/\A[A-Z0-9]{10}\z/)
+  t
+end
+
+# A value that ends up on a command line or in a request must have the shape it claims.
+def plain!(value, what, pattern = /\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}\z/)
+  UI.user_error!("#{what} is not a plain value (letters, digits, space, . _ -)") unless value.to_s.match?(pattern)
+  value.to_s
+end
+
+# Reads NAME=value lines (with or without `export`, quotes allowed) for the listed names only. Environment wins.
+def read_env_file(path, names)
+  return unless File.exist?(path)
+  File.read(path).scan(/^\s*(?:export\s+)?(\w+)=(?:"([^"\n]*)"|'([^'\n]*)'|([^#\s]*))/).each do |k, *vs|
+    v = vs.compact.first.to_s.strip
+    ENV[k] = v if names.include?(k) && !v.empty? && ENV[k].to_s.empty?
+  end
+end
+
+def asc_dir; File.expand_path(local_config["ascDir"] || "~/.appstoreconnect"); end
+
+# Fails early and names the file that is missing. Prints no value.
+def asc_api_key
+  env_file = File.join(asc_dir, "issuer.env")
+  ENV["ASC_KEY_ID"] = local_config["ascKeyId"] if ENV["ASC_KEY_ID"].to_s.empty? && local_config["ascKeyId"]
+  read_env_file(env_file, %w[ASC_KEY_ID ASC_ISSUER_ID])
+  missing = %w[ASC_KEY_ID ASC_ISSUER_ID].select { |k| ENV[k].to_s.empty? }
+  unless missing.empty?
+    UI.user_error!("App Store Connect API key: #{missing.join(' and ')} not set. Expected in #{env_file}" \
+                   "#{File.exist?(env_file) ? ' (the file exists but lacks these names)' : ' (the file is missing)'}. " \
+                   "Owner step asc-api-key in docs/setup.md.")
+  end
+  plain!(ENV["ASC_KEY_ID"], "ASC_KEY_ID", /\A[A-Za-z0-9]{4,20}\z/)
+  plain!(ENV["ASC_ISSUER_ID"], "ASC_ISSUER_ID", /\A[A-Za-z0-9-]{8,64}\z/)
+  ENV["ASC_KEY_PATH"] = File.join(asc_dir, "private_keys", "AuthKey_#{ENV['ASC_KEY_ID']}.p8") if ENV["ASC_KEY_PATH"].to_s.empty?
+  unless File.exist?(ENV["ASC_KEY_PATH"])
+    UI.user_error!("App Store Connect private key file is missing: #{ENV['ASC_KEY_PATH'].sub(Dir.home, '~')}. " \
+                   "The owner puts the .p8 for the chosen key id there (owner step asc-api-key).")
+  end
+  app_store_connect_api_key(key_id: ENV["ASC_KEY_ID"], issuer_id: ENV["ASC_ISSUER_ID"], key_filepath: ENV["ASC_KEY_PATH"])
+end
+
+def truthy(v); v == true || v.to_s == "true"; end
+
+def repo_text(rel)
+  f = File.join(ROOT, rel)
+  File.exist?(f) ? File.read(f).strip : ""
+end
+
+BETA_CONTACT = %w[BETA_CONTACT_FIRST BETA_CONTACT_LAST BETA_CONTACT_PHONE BETA_CONTACT_EMAIL BETA_FEEDBACK_EMAIL].freeze
+
+# External testing needs a review contact (personal data, so it is a machine file) and a description (repo file).
+def check_external_ready(o)
+  UI.user_error!("External testing needs changelog:\"…\" (what testers should try)") if o[:changelog].to_s.strip.empty?
+  f = File.join(asc_dir, "beta-review.env")
+  read_env_file(f, BETA_CONTACT)
+  miss = BETA_CONTACT.select { |k| ENV[k].to_s.strip.empty? }
+  UI.user_error!("Beta review contact incomplete: #{miss.join(', ')}. The owner fills #{f.sub(Dir.home, '~')} (owner step beta-review-contact).") unless miss.empty?
+  UI.user_error!("Missing release/testflight/description.txt (what the app is, for Beta App Review)") if repo_text("release/testflight/description.txt").empty?
+  group = o[:group] || local_config["testflightExternalGroup"]
+  UI.user_error!("No external group: pass group:\"<name>\" or set testflightExternalGroup in gloop.local.json") if group.to_s.empty?
+  plain!(group, "the external group name")
+end
+
+def external_opts(group)
+  description = repo_text("release/testflight/description.txt")
+  {
+    distribute_external: true, groups: [group], notify_external_testers: true,
+    beta_app_review_info: {
+      contact_first_name: ENV["BETA_CONTACT_FIRST"], contact_last_name: ENV["BETA_CONTACT_LAST"],
+      contact_phone: ENV["BETA_CONTACT_PHONE"], contact_email: ENV["BETA_CONTACT_EMAIL"],
+      demo_account_required: false, notes: repo_text("release/testflight/review-notes.txt"),
+    },
+    localized_app_info: { "default" => { feedback_email: ENV["BETA_FEEDBACK_EMAIL"], description: description } },
+    beta_app_feedback_email: ENV["BETA_FEEDBACK_EMAIL"], beta_app_description: description,
+    wait_processing_timeout_duration: 3600,
+  }
+end
+
+# The first build ever uploaded fixes the version train: that version can never be lowered and that build
+# number can never be reused. So the first upload must be asked for by name, after the owner has seen the version.
+def first_upload_guard(key, o)
+  return if latest_testflight_build_number(api_key: key, app_identifier: BUNDLE_ID, initial_build_number: 0) > 0
+  return UI.important("First upload for #{BUNDLE_ID}: version #{marketing_version} becomes the permanent start of the version train.") if truthy(o[:first_upload])
+  UI.user_error!("No build has ever been uploaded for #{BUNDLE_ID}. The first one is permanent: version #{marketing_version} " \
+                 "can never be lowered afterwards. Show the owner the release summary, then pass first_upload:true.")
+end
+
+platform :ios do
+  desc "Read-only: the API key works and can see this bundle id"
+  lane :check do
+    key = asc_api_key
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    unless app
+      UI.user_error!("The key works but sees no app record for #{BUNDLE_ID}. Either the owner has not created the app " \
+                     "record in the App Store Connect web console yet (owner step asc-app-record; it cannot be created " \
+                     "through the API), or this key belongs to another team (gloop.local.json ascKeyId).")
+    end
+    version = marketing_version
+    latest = latest_testflight_build_number(api_key: key, app_identifier: BUNDLE_ID, version: version, initial_build_number: 0)
+    UI.success("OK: key can see #{BUNDLE_ID} (#{app.name}). Version #{version}: latest build in the store #{latest.zero? ? 'none yet' : latest}; " \
+               "the next build would be number #{next_build_number(latest, recorded_floor(version))}.")
+  end
+
+  desc "Read-only: is build:<n> of this version in App Store Connect?"
+  lane :confirm do |o|
+    asc_api_key
+    bn = o[:build].to_s
+    UI.user_error!("confirm needs build:<n>") unless bn.match?(/\A\d+\z/)
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID) || UI.user_error!("The key sees no app record for #{BUNDLE_ID}")
+    version = marketing_version
+    found = Spaceship::ConnectAPI::Build.all(app_id: app.id, version: version, build_number: bn, limit: 5)
+    UI.user_error!("App Store Connect has no build #{bn} for #{version}: that upload did not arrive. Upload the recorded IPA with the upload lane, or build again.") if found.empty?
+    UI.success("#{version} build #{bn} is in App Store Connect (#{found.map { |b| b.processing_state }.uniq.join(', ')}).")
+  end
+
+  desc "Release archive and IPA. Build number = max(the store's latest, this machine's highest recorded) + 1"
+  lane :build do |o|
+    key = asc_api_key
+    first_upload_guard(key, o)
+    sh("cd #{IOS_DIR.shellescape} && xcodegen generate")
+    name = project_name
+    version = marketing_version
+    bn = next_build_number(latest_testflight_build_number(api_key: key, app_identifier: BUNDLE_ID, version: version, initial_build_number: 0), recorded_floor(version)).to_s
+    UI.message("#{BUNDLE_ID} #{version} build #{bn}")
+    auth = "-allowProvisioningUpdates -authenticationKeyPath #{ENV['ASC_KEY_PATH'].shellescape} " \
+           "-authenticationKeyID #{ENV['ASC_KEY_ID'].shellescape} -authenticationKeyIssuerID #{ENV['ASC_ISSUER_ID'].shellescape}"
+    build_app(
+      project: File.join(IOS_DIR, "#{name}.xcodeproj"), scheme: o[:scheme] ? plain!(o[:scheme], "scheme") : name, configuration: "Release",
+      destination: "generic/platform=iOS", clean: true,
+      archive_path: File.join(OUT_DIR, "#{name}-#{version}-#{bn}.xcarchive"),
+      output_directory: File.join(OUT_DIR, "export"), output_name: "#{name}.ipa",
+      export_method: "app-store", export_team_id: team_id,
+      export_options: { signingStyle: "automatic", uploadSymbols: true },
+      # gym passes xcargs to -exportArchive too, so the auth flags are given once, here
+      xcargs: "DEVELOPMENT_TEAM=#{team_id} CURRENT_PROJECT_VERSION=#{bn} #{auth}",
+    )
+    lane_context[:GLOOP_BUILD] = bn
+    # store.mjs records this build (commit, tree, SHA-256) so a later lane can only send what was built from a checked tree
+    result = ENV["GLOOP_BUILD_RESULT"].to_s
+    File.write(result, JSON.generate(artifact: lane_context[SharedValues::IPA_OUTPUT_PATH], version: version, build: bn)) unless result.empty?
+    UI.success("IPA: #{lane_context[SharedValues::IPA_OUTPUT_PATH]} (#{version} build #{bn})")
+  end
+
+  # Internal testers only. `external` is not an argument of any lane a caller can name: it is set by beta_external.
+  private_lane :send_build do |o|
+    key = asc_api_key
+    first_upload_guard(key, o)
+    ipa = o[:ipa] || lane_context[SharedValues::IPA_OUTPUT_PATH]
+    UI.user_error!("IPA not found: #{ipa.inspect} (run the build lane first and pass ipa:<the path it printed>)") unless ipa && File.exist?(ipa)
+    bn = lane_context[:GLOOP_BUILD]
+    opts = o[:external_group] ? external_opts(o[:external_group]) : { skip_waiting_for_build_processing: true }
+    begin
+      upload_to_testflight(api_key: key, app_identifier: BUNDLE_ID, ipa: ipa, changelog: o[:changelog], **opts)
+    rescue StandardError => e
+      if o[:external_group]
+        UI.important("If the upload itself finished and only the wait for processing failed, the build IS in App Store " \
+                     "Connect. store.mjs has recorded the build, not the upload. Do not upload again. Ask the store: " \
+                     "store.mjs ios confirm build:#{bn || '<n>'} ; when it is there, send it out with: " \
+                     "store.mjs ios external build:#{bn || '<n>'} changelog:\"…\"")
+      end
+      raise e
+    end
+    UI.success("Uploaded#{bn ? " build #{bn}" : ''} to TestFlight: #{o[:external_group] ? 'sent to the external group (Beta App Review may take a day)' : 'INTERNAL testers only'}.")
+    UI.message("Record it: node tools/gloop/version.mjs tag --target ios --gates <full|changes|direct> --build #{bn || '<n>'}")
+  end
+
+  desc "Upload a recorded IPA. Internal testers only"
+  lane :upload do |o|
+    send_build(ipa: o[:ipa], changelog: o[:changelog], first_upload: o[:first_upload])
+  end
+
+  desc "Build and upload. Internal testers only"
+  lane :beta do |o|
+    build(first_upload: o[:first_upload], scheme: o[:scheme])
+    send_build(changelog: o[:changelog], first_upload: o[:first_upload])
+  end
+
+  desc "Build, upload, wait for processing, then send to the external group (Beta App Review)"
+  lane :beta_external do |o|
+    group = check_external_ready(o)   # before a long build, not after it
+    build(first_upload: o[:first_upload], scheme: o[:scheme])
+    send_build(changelog: o[:changelog], first_upload: o[:first_upload], external_group: group)
+  end
+
+  desc "Send an already-uploaded build to the external group. build:<n> names it; there is no 'latest'"
+  lane :external do |o|
+    key = asc_api_key
+    group = check_external_ready(o)
+    version = marketing_version
+    bn = o[:build].to_s
+    UI.user_error!("external needs build:<n>, the number the build lane printed (store.mjs checks it against the build record and the upload record)") unless bn.match?(/\A\d+\z/)
+    upload_to_testflight(
+      api_key: key, app_identifier: BUNDLE_ID, app_platform: "ios", app_version: version, build_number: bn,
+      distribute_only: true, changelog: o[:changelog], **external_opts(group),
+    )
+    UI.success("#{version} build #{bn} sent to external group #{group}.")
+  end
+end

@@ -1,0 +1,70 @@
+{
+  "name": "ci",
+  "version": "0.1.0",
+  "summary": "One GitHub Actions workflow on ubuntu that runs the fast gates through the check runner and the fix-names-its-test rule on the pull request. No macOS job.",
+  "trigger": "the repository is on GitHub",
+  "requires": [
+    "core"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/ci-gates.mjs",
+      "to": "tools/gloop/ci-gates.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/gloop-ci.yml",
+      "to": ".github/workflows/gloop-ci.yml",
+      "kind": "seed"
+    }
+  ],
+  "gates": {
+    "gates": {},
+    "paths": [
+      {
+        "match": ".github/**",
+        "gates": [
+          "meta"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "ci": {
+      "skip": [
+        "testdb"
+      ]
+    }
+  },
+  "local": {
+    "keys": []
+  },
+  "permissions": {
+    "ask": [],
+    "deny": []
+  },
+  "ownerSteps": [
+    {
+      "id": "ci-branch-protection",
+      "text": "On GitHub, require the check `fast-gates` on pull requests into {{INTEGRATION_BRANCH}} (Settings, Branches or Rulesets).",
+      "why": "Without the rule a red run does not stop a merge.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "node tools/gloop/ci-gates.mjs --plan",
+    "open a pull request and read the result of the job `fast-gates`"
+  ],
+  "tools": [
+    {
+      "name": "gh",
+      "check": "gh --version",
+      "why": "reads the result of the fast-gates job and the branch protection from this machine; the workflow itself does not need it",
+      "optional": true,
+      "install": "brew install gh"
+    }
+  ]
+}

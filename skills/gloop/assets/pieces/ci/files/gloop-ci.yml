@@ -1,0 +1,53 @@
+# Fast gates on a hosted Linux runner (seeded by gloop piece ci; this file is yours to edit afterwards).
+#
+# What this is: a second opinion on the gates that need no device and no macOS — hygiene, meta-tests, Node and
+# web unit tests, Android JVM unit tests — plus the rule that a fix names its test.
+# What this is not: the trust anchor. Device gates (simulator, emulator, browser against a production build)
+# run on the owner's machine; `check.mjs` stamps the exact tree, and landing and `release-check.mjs` refuse a
+# tree without that stamp. A green run here never replaces the stamp.
+#
+# No macOS job, on purpose: hosted macOS minutes cost money on a private repository and spending is the
+# owner's decision. A self-hosted runner is also the owner's decision; if one is added it must never serve
+# `pull_request` (a pull request would run its code on the owner's machine) and never a public repository.
+# The actions below are named by version tag. A tag can be moved by whoever controls that repository; to rule that
+# out, replace each `@v4` with the full commit SHA of the release you reviewed (the owner's decision: it trades
+# automatic fixes for a fixed supply chain). The job has read-only permissions and no secrets either way.
+name: gloop-ci
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: ["{{INTEGRATION_BRANCH}}"]
+permissions:
+  contents: read
+concurrency:
+  group: gloop-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fast-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Java (only when the repo has an Android app)
+        if: ${{ hashFiles('apps/android/gradlew') != '' }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Web dependencies (only when the repo has a website)
+        if: ${{ hashFiles('web/package-lock.json') != '' }}
+        run: npm ci --prefix web
+      - name: Fast gates through the check runner
+        run: node tools/gloop/ci-gates.mjs
+      - name: A fix pull request names its test (title and commits)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: node tools/gloop/commit-check.mjs --base "origin/$BASE_REF" --pr-title "$PR_TITLE"

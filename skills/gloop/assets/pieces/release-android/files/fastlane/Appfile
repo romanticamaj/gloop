@@ -1,0 +1,24 @@
+# Android store lanes. Nothing here is filled in by the installer: the package name and the project slug are read
+# from gloop.config.json (`androidPackage`, `slug`) every time a lane runs, and refused unless they have the
+# shape of a package name and a slug. No credential lives in the repo. The Play service account file is found at:
+#   1. playServiceAccount in gloop.local.json (the owner chose a shared machine-level location), otherwise
+#   2. ~/.<slug>/android/play-service-account.json (per-app convention)
+# The owner creates or moves that file. The agent records its path and never opens it.
+require "json"
+
+gloop_root = ENV["GLOOP_ROOT"].to_s.empty? ? File.expand_path("../../..", Dir.pwd) : ENV["GLOOP_ROOT"]
+gloop_main = ENV["GLOOP_MAIN"].to_s.empty? ? gloop_root : ENV["GLOOP_MAIN"]
+gloop_config_file = File.join(gloop_root, "gloop.config.json")
+raise "Appfile: #{gloop_config_file} is missing; lanes run through tools/gloop/store.mjs from inside the project" unless File.exist?(gloop_config_file)
+gloop_config = JSON.parse(File.read(gloop_config_file))
+gloop_package = gloop_config["androidPackage"].to_s
+unless gloop_package.match?(/\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+\z/) && gloop_package.length <= 150
+  raise "Appfile: androidPackage in gloop.config.json is not a package name (dot-separated parts of letters, digits and underscores, each starting with a letter)"
+end
+gloop_slug = gloop_config["slug"].to_s
+raise "Appfile: slug in gloop.config.json is not a slug (lower-case letters, digits, hyphens)" unless gloop_slug.match?(/\A[a-z][a-z0-9-]{0,62}\z/)
+gloop_local_file = File.join(gloop_main, "gloop.local.json")
+gloop_local = File.exist?(gloop_local_file) ? JSON.parse(File.read(gloop_local_file)) : {}
+
+package_name(gloop_package)
+json_key_file(File.expand_path(gloop_local["playServiceAccount"] || "~/.#{gloop_slug}/android/play-service-account.json"))

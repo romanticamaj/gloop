@@ -1,0 +1,51 @@
+{
+  "name": "release",
+  "version": "0.1.0",
+  "summary": "Release plan (which gates a release needs), release check (the last red/green before anything ships), the generated go/no-go summary, the website release script (the procedure that moves the production branch; what stops any other way is branch protection on the remote), version bump and release tags, and the store lane runner.",
+  "trigger": "the first release of anything is planned (website to production, or a store upload)",
+  "requires": ["core"],
+  "platform": "any",
+  "files": [
+    {"from": "files/release-lib.mjs", "to": "tools/gloop/release-lib.mjs", "kind": "engine"},
+    {"from": "files/release-plan.mjs", "to": "tools/gloop/release-plan.mjs", "kind": "engine"},
+    {"from": "files/release-check.mjs", "to": "tools/gloop/release-check.mjs", "kind": "engine"},
+    {"from": "files/release-summary.mjs", "to": "tools/gloop/release-summary.mjs", "kind": "engine"},
+    {"from": "files/release-web.mjs", "to": "tools/gloop/release-web.mjs", "kind": "engine"},
+    {"from": "files/version.mjs", "to": "tools/gloop/version.mjs", "kind": "engine"},
+    {"from": "files/store.mjs", "to": "tools/gloop/store.mjs", "kind": "engine"}
+  ],
+  "gates": {"gates": {}, "paths": []},
+  "config": {
+    "release": {
+      "remote": "origin",
+      "webAutoRelease": false,
+      "fullMaxAgeDays": 7,
+      "storeCheckMaxAgeDays": 7,
+      "closedTracks": ["alpha"],
+      "targetPaths": {"web": ["web/**"], "ios": ["apps/ios/**"], "android": ["apps/android/**"]}
+    }
+  },
+  "local": {"keys": []},
+  "permissions": {
+    "ask": [
+      "Bash(node tools/gloop/store.mjs *)",
+      "Bash(node tools/gloop/release-web.mjs hotfix *)",
+      "Bash(node tools/gloop/release-web.mjs rollback *)"
+    ],
+    "deny": []
+  },
+  "guard": {
+    "rules": [
+      {"script": "release-web.mjs", "sub": ["release"]}
+    ]
+  },
+  "readOnly": ["version.mjs show", "release-plan.mjs", "release-check.mjs", "release-summary.mjs", "release-web.mjs --dry-run"],
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [],
+  "after": [
+    "node tools/gloop/version.mjs show   (exit 1 with \"no version file found\" is the expected result before a surface piece is installed)",
+    "node tools/gloop/release-plan.mjs --target web",
+    "node tools/gloop/release-check.mjs --target web   (exit 1 with the reasons listed is the expected first result)",
+    "node tools/gloop/release-web.mjs --dry-run   (exit 1 with the blockers listed is the expected first result; it pushes nothing)"
+  ]
+}

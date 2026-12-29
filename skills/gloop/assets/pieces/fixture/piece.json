@@ -1,0 +1,22 @@
+{
+  "name": "fixture",
+  "version": "0.1.0",
+  "summary": "Zero-dependency local stand-in for the backend: serves fixtures/ at the backend's paths and error shape, with fault and scenario controls, for UI tests on any surface.",
+  "trigger": "a client (app or website) talks to a backend; the ios and android pieces require it",
+  "requires": ["core"],
+  "platform": "any",
+  "files": [
+    {"from": "files/tools", "to": "tools/gloop", "kind": "engine"},
+    {"from": "files/fixtures", "to": "fixtures", "kind": "seed"}
+  ],
+  "gates": {
+    "paths": [
+      {"match": "fixtures/**", "gates": []}
+    ]
+  },
+  "local": {"keys": []},
+  "agentsMd": "AGENTS.snippet.md",
+  "after": [
+    "node tools/gloop/fixture-server.mjs start --port <a free port> && node tools/gloop/fixture-server.mjs status --port <the same port> && node tools/gloop/fixture-server.mjs stop --port <the same port>"
+  ]
+}

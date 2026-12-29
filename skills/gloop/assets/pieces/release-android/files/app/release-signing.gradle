@@ -1,0 +1,34 @@
+// Release signing (seeded by gloop piece release-android; yours to edit afterwards).
+// Applied by the last line of app/build.gradle.kts:   apply(from = "release-signing.gradle")
+//
+// The upload keystore and its passwords live OUTSIDE the repo in a per-app key.properties:
+//   -Pgloop.keyProperties=<path>  (the build lane passes this), else GLOOP_ANDROID_KEY_PROPERTIES,
+//   else ~/.{{APP_SLUG}}/android/key.properties
+// with the keys storeFile, storePassword, keyAlias, keyPassword. storeFile may be relative to that file.
+// The owner creates both files. When key.properties is absent the release build is UNSIGNED and says so.
+def gloopKeyPath = (findProperty("gloop.keyProperties") ?: System.getenv("GLOOP_ANDROID_KEY_PROPERTIES")
+        ?: "${System.getProperty('user.home')}/.{{APP_SLUG}}/android/key.properties").toString()
+def gloopKeyFile = new File(gloopKeyPath)
+
+if (gloopKeyFile.exists()) {
+    def props = new Properties()
+    gloopKeyFile.withInputStream { props.load(it) }
+    def missing = ["storeFile", "storePassword", "keyAlias", "keyPassword"].findAll { !props.getProperty(it) }
+    if (missing) throw new GradleException("${gloopKeyPath} lacks: ${missing.join(', ')}")
+    def store = new File(props.getProperty("storeFile"))
+    if (!store.absolute) store = new File(gloopKeyFile.parentFile, props.getProperty("storeFile"))
+    if (!store.exists()) throw new GradleException("upload keystore named in ${gloopKeyPath} does not exist: ${store}")
+    def uploadKey = android.signingConfigs.create("gloopUpload")
+    uploadKey.storeFile = store
+    uploadKey.storePassword = props.getProperty("storePassword")
+    uploadKey.keyAlias = props.getProperty("keyAlias")
+    uploadKey.keyPassword = props.getProperty("keyPassword")
+    android.buildTypes.getByName("release").signingConfig = uploadKey
+} else {
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains("release") }) {
+            logger.warn("UNSIGNED RELEASE BUILD: ${gloopKeyPath} is absent. The bundle cannot be uploaded to Play. " +
+                    "The owner creates the upload keystore and key.properties (owner step android-upload-keystore).")
+        }
+    }
+}

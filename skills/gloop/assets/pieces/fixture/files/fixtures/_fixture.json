@@ -1,0 +1,14 @@
+{
+  "faults": {
+    "not_found": { "status": 404, "body": { "error": "not_found" } },
+    "method_not_allowed": { "status": 405, "body": { "error": "method_not_allowed" } },
+    "unauthorized": { "status": 401, "body": { "error": "unauthorized" } },
+    "rate_limited": { "status": 429, "body": { "error": "rate_limited" }, "headers": { "retry-after": "60" } },
+    "internal": { "status": 500, "body": { "error": "internal" } },
+    "unavailable": { "status": 503, "body": { "error": "unavailable" } }
+  },
+  "notFound": "not_found",
+  "methodNotAllowed": "method_not_allowed",
+  "faultExempt": [],
+  "headers": { "cache-control": "no-store" }
+}

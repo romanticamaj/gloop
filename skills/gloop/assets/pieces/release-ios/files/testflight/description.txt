@@ -1,0 +1,1 @@
+{{APP_NAME}}: replace this line with one or two sentences that say what the app does and what testers should try. Beta App Review reads it. The external lanes refuse to run while this file is empty.

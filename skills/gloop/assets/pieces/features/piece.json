@@ -1,0 +1,33 @@
+{
+  "name": "features",
+  "version": "0.1.0",
+  "summary": "Feature manifests with acceptance items that name tests, status derived from git, run records written at every phase boundary, a generated handoff, and a backlog.",
+  "trigger": "day 0",
+  "requires": ["core"],
+  "platform": "any",
+  "files": [
+    {"from": "files/features.mjs", "to": "tools/gloop/features.mjs", "kind": "engine"},
+    {"from": "files/features.meta.test.mjs", "to": "tools/gloop/test/features.meta.test.mjs", "kind": "engine"},
+    {"from": "files/features/README.md", "to": "features/README.md", "kind": "seed"},
+    {"from": "files/features/backlog.md", "to": "features/backlog.md", "kind": "seed"}
+  ],
+  "gates": {
+    "gates": {},
+    "paths": [
+      {"match": "features/**", "gates": []}
+    ]
+  },
+  "config": {
+    "branches": {"featurePrefix": "feature-"},
+    "features": {"layers": ["unit", "integration", "contract", "db", "ui", "e2e", "manual"]}
+  },
+  "local": {"keys": []},
+  "permissions": {"ask": [], "deny": []},
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [],
+  "after": [
+    "node tools/gloop/features.mjs validate",
+    "node tools/gloop/features.mjs status",
+    "node --test tools/gloop/test/features.meta.test.mjs"
+  ]
+}

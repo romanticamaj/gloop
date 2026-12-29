@@ -1,0 +1,36 @@
+{
+  "name": "gloop",
+  "owner": {
+    "name": "Gary Hsieh",
+    "url": "https://github.com/romanticamaj"
+  },
+  "metadata": {
+    "description": "gLoop: skills that start a product repo and keep it moving, from scaffold to release."
+  },
+  "plugins": [
+    {
+      "name": "gloop",
+      "source": "./",
+      "description": "Start and run a product repo with a coding agent: scaffold a mobile app, backend and website with a test harness the agent can run unattended, build features in a verified loop across sessions, and deploy or release from the command line only after the owner says go.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Gary Hsieh",
+        "url": "https://github.com/romanticamaj"
+      },
+      "category": "development",
+      "keywords": [
+        "scaffold",
+        "mobile",
+        "ios",
+        "android",
+        "backend",
+        "website",
+        "testing",
+        "release",
+        "deploy",
+        "long-running",
+        "agent-skills"
+      ]
+    }
+  ]
+}

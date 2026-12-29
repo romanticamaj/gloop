@@ -1,0 +1,208 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "summary": "Next.js App Router skeleton with a build fingerprint (version.json), a production-build e2e gate, a fail-closed production check and hosting rules.",
+  "trigger": "the product has a website",
+  "requires": [
+    "core"
+  ],
+  "platform": "any",
+  "files": [
+    {
+      "from": "files/web/package.json",
+      "to": "web/package.json",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/next.config.mjs",
+      "to": "web/next.config.mjs",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/vercel.json",
+      "to": "web/vercel.json",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/deploy.config.json",
+      "to": "web/deploy.config.json",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/playwright.config.mjs",
+      "to": "web/playwright.config.mjs",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/app",
+      "to": "web/app",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/lib",
+      "to": "web/lib",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/e2e",
+      "to": "web/e2e",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/public",
+      "to": "web/public",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/test/unit/site.test.mjs",
+      "to": "web/test/unit/site.test.mjs",
+      "kind": "seed"
+    },
+    {
+      "from": "files/web/test/unit/build-identity.test.mjs",
+      "to": "web/test/unit/build-identity.test.mjs",
+      "kind": "engine"
+    },
+    {
+      "from": "files/web/scripts",
+      "to": "web/scripts",
+      "kind": "engine"
+    },
+    {
+      "from": "files/tools/prod-check.mjs",
+      "to": "tools/gloop/prod-check.mjs",
+      "kind": "engine"
+    }
+  ],
+  "gates": {
+    "gates": {
+      "web-unit": {
+        "cmd": "node --test web/test/unit/*.test.mjs",
+        "level": "fast"
+      },
+      "web-e2e": {
+        "cmd": "bash web/scripts/e2e-gate.sh",
+        "level": "heavy",
+        "locks": [
+          "machine-heavy-build"
+        ],
+        "stallSec": 300,
+        "maxSec": 1500
+      }
+    },
+    "paths": [
+      {
+        "match": "web/**",
+        "gates": [
+          "web-unit",
+          "web-e2e"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "webRegion": "iad1",
+    "web": {
+      "smoke": [
+        {
+          "path": "/",
+          "status": 200
+        }
+      ],
+      "url": ""
+    },
+    "worktree": {
+      "afterNew": [
+        "npm ci --prefix web"
+      ]
+    }
+  },
+  "permissions": {
+    "ask": [
+      "Bash(npx vercel --prod *)",
+      "Bash(vercel rollback *)",
+      "Bash(vercel link *)",
+      "Bash(vercel alias *)",
+      "Bash(npx vercel rollback *)",
+      "Bash(npx vercel link *)",
+      "Bash(npx vercel alias *)",
+      "Bash(npx vercel promote *)",
+      "Bash(npx vercel env add *)",
+      "Bash(npx vercel env rm *)"
+    ]
+  },
+  "gitignore": [
+    "web/.next/",
+    "web/node_modules",
+    "web/public/version.json",
+    "web/test-results/",
+    "web/playwright-report/",
+    "web/.vercel/"
+  ],
+  "agentsMd": "files/AGENTS.snippet.md",
+  "ownerSteps": [
+    {
+      "id": "web-hosting-project",
+      "text": "Create the hosting project from the repository with Root Directory `web`. Do not add production environment variables to the Preview environment.",
+      "why": "The site deploys from git; the agent has no account on the host and does not create projects.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "web-production-branch",
+      "text": "In the hosting project's git settings set the production branch to `{{PRODUCTION_BRANCH}}`.",
+      "why": "The host defaults to the repository's default branch, which is `{{INTEGRATION_BRANCH}}`: every landed feature would go to production without the release checks.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "web-region",
+      "text": "Pick the function region next to the database and put its id in `web/vercel.json` `regions` (and `webRegion` in gloop.config.json). Then add a smoke entry that asserts the region header. Check with: node --test web/test/unit/build-identity.test.mjs",
+      "why": "The default region can be far from the database; every server request then pays the round trip.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "web-previews",
+      "text": "Decide: preview deployments off (the default in `web/deploy.config.json`), or previews against a test backend. For the second, set BACKEND_ENV=test and the test backend's URL and keys in the Preview environment only, then set `previews` to `test-backend`.",
+      "why": "A preview built with production keys lets every pushed branch read and write production data.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "web-env",
+      "text": "Add the site's environment variables in the hosting project, scoped to Production. List their names (never values) in docs/setup.md.",
+      "why": "Values live only on the host; the names in the repo let a check see when one is missing.",
+      "leadTime": "minutes",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "web-domain",
+      "text": "Add the domain to the hosting project and create the DNS records it asks for. Then record the production address: node <skill>/scripts/gloop.mjs set web.url=https://<domain> (prod-check.mjs and the release summary read it). It can be checked only after the first release: node tools/gloop/prod-check.mjs --configured",
+      "why": "The production check needs the real address; DNS changes take time to spread.",
+      "leadTime": "up to a day (DNS)",
+      "irreversible": false,
+      "verify": null
+    }
+  ],
+  "after": [
+    "(cd web && npm install)   # then commit web/package-lock.json: worktrees, CI and the nightly install from it",
+    "node tools/gloop/check.mjs --gate web-unit",
+    "(cd web && npx playwright install chromium) && node tools/gloop/check.mjs --gate web-e2e   # needs at least one commit: version.json records HEAD"
+  ],
+  "tools": [
+    {
+      "name": "npm",
+      "check": "npm --version",
+      "why": "installs the website's dependencies and runs its build"
+    }
+  ],
+  "readOnly": [
+    "prod-check.mjs --configured"
+  ]
+}

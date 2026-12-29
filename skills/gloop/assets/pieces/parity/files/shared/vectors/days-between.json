@@ -1,0 +1,18 @@
+{
+  "function": "daysBetween",
+  "note": "One file per pure function that both apps implement. Both platforms' unit tests read this file and run every case. Add a case here first, watch both sides go red, then fix both.",
+  "cases": [
+    { "name": "same day", "from": "2026-01-15", "to": "2026-01-15", "expect": 0 },
+    { "name": "to the end of the year", "from": "2026-01-15", "to": "2026-12-31", "expect": 350 },
+    { "name": "backwards over a month end", "from": "2026-03-01", "to": "2026-02-28", "expect": -1 },
+    { "name": "over a leap day", "from": "2028-02-28", "to": "2028-03-01", "expect": 2 },
+    { "name": "century that is not a leap year", "from": "2100-02-28", "to": "2100-03-01", "expect": 1 },
+    { "name": "across the epoch", "from": "1969-12-31", "to": "1970-01-01", "expect": 1 },
+    { "name": "four centuries", "from": "1600-01-01", "to": "2000-01-01", "expect": 146097 },
+    { "name": "day that does not exist", "from": "2026-02-30", "to": "2026-03-01", "expect": null },
+    { "name": "month 13", "from": "2026-13-01", "to": "2026-03-01", "expect": null },
+    { "name": "not zero padded", "from": "2026-1-5", "to": "2026-03-01", "expect": null },
+    { "name": "full-width digits", "from": "２０２６-01-15", "to": "2026-01-15", "expect": null },
+    { "name": "trailing space", "from": "2026-01-15 ", "to": "2026-01-15", "expect": null }
+  ]
+}
