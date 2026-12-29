@@ -147,15 +147,12 @@ if (!bad.length && treeAfter !== treeBefore) {
   const gates = { ...prev.gates };
   for (const [name, r] of Object.entries(results)) if (r.status === "green") gates[name] = { ok: true, seconds: r.seconds, at: r.at, ...(r.hangs ? { hangs: r.hangs } : {}) };
   // A last gate judges the gates that ran before it in the same run. Its entry names each of them with the
-  // time of the run it saw, and keeps what an earlier green run of it judged while that run is still the one
-  // in the stamp. stamp.mjs verify does not count it for a gate it did not judge.
+  // time of the run it saw, and nothing from an earlier run of it: a verdict over gates of two runs is one
+  // nobody gave (each run may have left to the other what neither looked at). stamp.mjs verify does not count
+  // the gate for a gate it did not judge.
   for (const [name, r] of Object.entries(results)) {
     if (r.status !== "green" || doc.gates[name].last !== true) continue;
-    const before = (prev.gates[name] && prev.gates[name].judged) || {};
-    const judged = {};
-    for (const [g, at] of Object.entries(before)) if (gates[g] && gates[g].at === at && !results[g]) judged[g] = at;
-    for (const [g, other] of Object.entries(results)) if (other.status === "green" && doc.gates[g].last !== true) judged[g] = other.at;
-    gates[name].judged = judged;
+    gates[name].judged = Object.fromEntries(Object.entries(results).filter(([g, other]) => other.status === "green" && doc.gates[g].last !== true).map(([g, other]) => [g, other.at]));
   }
   writeFileSync(stamp, `${JSON.stringify({ tree: treeBefore, head: head.ok ? head.out : null, gates, level }, null, 2)}\n`);
 }

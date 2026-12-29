@@ -12,7 +12,7 @@ what moved.
   mistake and the test, gate or rule that now stops that kind; or it carries `No-Learning-Reason:`.
 - Core 0.1.1: a gate may be marked `"last": true` (it runs after all others, only when they are green), and
   `check.mjs` writes `.gloop/logs/run.json` and hands its path to every gate as `GLOOP_RUN`. A last gate's
-  stamp entry lists the gate runs it judged, and `stamp.mjs verify` counts it only for those. The budget for
+  stamp entry lists the gate runs of its own run, and `stamp.mjs verify` counts it only for those. The budget for
   `AGENTS.md` in a new project is 170 lines (was 160); an existing project keeps its own
   `agentsMd.maxLines` and raises it itself if every piece is installed.
 - The `branch-protection` owner step says that a private repository on GitHub's free plan cannot have branch

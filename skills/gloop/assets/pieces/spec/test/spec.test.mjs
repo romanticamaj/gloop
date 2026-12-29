@@ -2,7 +2,7 @@
 // Scope: files/spec.mjs: its parsers on runner output, and the installed script in temp projects run through check.mjs. No devices, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,17 +126,20 @@ test("learn: a value is one line, and the file it writes is a Markdown file unde
   assert.doesNotMatch(text, /^## 2030|^- 2030|^- Guard: gate: meta$/m);
   // The path comes from the config, which an agent can edit.
   const decisions = readFileSync(join(root, "docs/decisions.md"), "utf8");
-  for (const [path, why] of [["docs/decisions.md", /holds the owner's decisions/], ["docs/Decisions.md", /holds the owner's decisions/], ["tools/gloop/guard.mjs", /not a path under docs/], ["docs/../AGENTS.md", /not a path under docs/], ["/tmp/x.md", /not a path under docs/], ["docs/notes.txt", /not a \.md file/], ["docs/link.md", /link to docs\/decisions\.md/], ["docs/out/x.md", /leads outside docs\/ through a link/]]) {
+  for (const [path, why] of [["docs/decisions.md", /holds the owner's decisions/], ["docs/Decisions.md", /holds the owner's decisions/], ["tools/gloop/guard.mjs", /not a path under docs/], ["docs/../AGENTS.md", /not a path under docs/], ["/tmp/x.md", /not a path under docs/], ["docs/notes.txt", /not a \.md file/], ["docs/link.md", /is a link/], ["docs/out/x.md", /is a link/], ["docs/dangling.md", /is a link/], ["docs/hard.md", /the same file as docs\/decisions\.md/]]) {
     const config = readJson(root, "gloop.config.json");
     config.spec.learnings = path;
     putJson(root, "gloop.config.json", config);
-    if (path === "docs/link.md" && !existsSync(join(root, path))) symlinkSync("decisions.md", join(root, path));
-    if (path === "docs/out/x.md" && !existsSync(join(root, "docs/out"))) symlinkSync(realpathSync(tmpdir()), join(root, "docs/out"));
+    if (path === "docs/link.md") symlinkSync("decisions.md", join(root, path));
+    if (path === "docs/out/x.md") symlinkSync(realpathSync(tmpdir()), join(root, "docs/out"));
+    if (path === "docs/dangling.md") symlinkSync(join(root, "AGENTS-new.md"), join(root, path));
+    if (path === "docs/hard.md") linkSync(join(root, "docs/decisions.md"), join(root, path));
     const refused = learn();
     assert.equal(refused.code, 2, `${path}: ${refused.all}`);
     assert.match(refused.all, why, path);
   }
   assert.equal(readFileSync(join(root, "docs/decisions.md"), "utf8"), decisions);
+  assert.ok(!existsSync(join(root, "AGENTS-new.md")), "a link that leads nowhere yet is not written through");
   assert.equal(learningsTarget("/repo", "docs/notes/learnings.md"), join("/repo", "docs", "notes", "learnings.md"));
 });
 
@@ -355,7 +358,7 @@ test("the stamp: the results gate counts only for the gate runs it judged", () =
   assert.equal(check(root, ["--gate", "ui"]).code, 0);
   let v = verify("spec", "unit", "ui", "spec-results");
   assert.equal(v.code, 1);
-  assert.match(v.out, /missing: spec-results\nspec-results was green, but it did not judge this run of ui: it runs last and judges the gates of its own run, so run them in one check\.\nrun: node tools\/gloop\/check\.mjs --gate ui spec-results/);
+  assert.match(v.out, /missing: spec-results\nspec-results was green, but it did not judge this run of ui: it runs last and judges the gates of its own run, so the needed gates run in one check\.\nrun: node tools\/gloop\/check\.mjs --gate spec unit ui spec-results/);
   assert.equal(verify("spec", "unit", "spec-results").code, 0, "what it judged still counts");
   // Run together, the skipped test is seen.
   assert.equal(check(root, ["--gate", "ui", "spec-results"]).code, 1);
@@ -363,6 +366,9 @@ test("the stamp: the results gate counts only for the gate runs it judged", () =
   commitAll(root, "fix: run it\n\nNo-Learning-Reason: a test of the test set-up");
   assert.equal(check(root, ["--all", "--level", "fast"]).code, 0);
   assert.equal(check(root, ["--gate", "ui", "spec-results"]).code, 0);
+  // Two runs that each judged a part are not a verdict over both; one run of all of them is.
+  assert.equal(verify("spec", "unit", "ui", "spec-results").code, 1);
+  assert.equal(check(root).code, 0);
   v = verify("spec", "unit", "ui", "spec-results");
   assert.equal(v.code, 0, v.out);
   // A gate run again on its own has a newer result than the one that was judged.

@@ -42,5 +42,5 @@ manifest to match something else that ran.
 
 `spec-results` judges the gates of its own run. `stamp.mjs verify` (landing, release) therefore does not
 count it for a gate that went green in another run, and says `spec-results was green, but it did not judge
-this run of <gate>`. Run them in one check: `node tools/gloop/check.mjs --gate <gate> spec-results`. A check
-without `--gate` always includes it.
+this run of <gate>`. Its verdict is over the gates of one run, never pieced together from two, so run the
+needed gates in one check: verify prints the command. A check without `--gate` always includes `spec-results`.

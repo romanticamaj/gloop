@@ -122,17 +122,20 @@ test("a gate marked last counts only for the gate runs it judged: a gate run apa
   let r = node(root, "stamp.mjs", ["verify", "--json"]);
   assert.equal(r.code, 1);
   assert.deepEqual([JSON.parse(r.out).missing, JSON.parse(r.out).notJudged], [["judge"], { judge: ["ui"] }]);
-  assert.match(node(root, "stamp.mjs", ["verify"]).out, /judge was green, but it did not judge this run of ui[^\n]*\nrun: node tools\/gloop\/check\.mjs --gate ui judge/);
-  // One check with both: what the last gate judged before and is still in the stamp stays judged.
+  assert.match(node(root, "stamp.mjs", ["verify"]).out, /judge was green, but it did not judge this run of ui[^\n]*\nrun: node tools\/gloop\/check\.mjs --gate judge unit ui/);
+  // A check with the two of them: the list is that run's, and what an earlier run judged is not added to it
+  // (two runs that each left something to the other give no verdict over both).
   assert.equal(node(root, "check.mjs", ["--gate", "ui", "judge"]).code, 0);
-  assert.deepEqual(Object.keys(stamp().gates.judge.judged).sort(), ["ui", "unit"]);
+  assert.deepEqual(Object.keys(stamp().gates.judge.judged), ["ui"]);
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "ui", "judge"]).code, 0);
+  r = node(root, "stamp.mjs", ["verify", "--json"]);
+  assert.deepEqual(JSON.parse(r.out).notJudged, { judge: ["unit"] });
+  // One run of everything is the verdict over everything.
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
   assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
   // A gate run again alone has a newer result than the judged one.
   assert.equal(node(root, "check.mjs", ["--gate", "unit"]).code, 0);
   r = node(root, "stamp.mjs", ["verify", "--json"]);
   assert.deepEqual(JSON.parse(r.out).notJudged, { judge: ["unit"] });
   assert.equal(node(root, "stamp.mjs", ["verify", "--need", "ui", "judge"]).code, 0, "the other gate's judged run still stands");
-  // A stamp whose last gate has no list (written before this rule) covers no other gate.
-  assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
-  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
 });

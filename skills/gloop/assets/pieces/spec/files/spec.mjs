@@ -22,7 +22,7 @@
 // Exit: 0 ok · 1 a rule is broken · 2 usage error.
 // Prevents: a spec paragraph nobody built a test for; a test that exists and never runs; the same kind of bug
 // coming back because only the one instance was fixed.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -32,22 +32,28 @@ const DEFAULTS = { dir: "docs/spec", learnings: "docs/learnings.md", vectors: ["
 export const settings = (config) => ({ ...DEFAULTS, ...((config && config.spec) || {}) });
 
 // The file `learn` writes. The path comes from gloop.config.json, which an agent can edit, so it is held to a
-// Markdown file under docs/ that is not the decisions file, and to a place that is really inside docs/ (a link
-// that leads elsewhere is refused).
+// Markdown file under docs/ that is not the decisions file and is reached through no link.
 export function learningsTarget(root, path) {
   const parts = String(path || "").split("/");
   const bad = (why) => { throw new Error(`spec.learnings in gloop.config.json is "${path}": ${why}. The learnings file is a Markdown file under docs/, for example docs/learnings.md.`); };
   if (parts[0] !== "docs" || parts.length < 2 || parts.some((p) => !p || p === "." || p === "..") || /[\\\u0000-\u001f]/.test(path)) bad("it is not a path under docs/");
   if (!/\.md$/i.test(path)) bad("it is not a .md file");
   if (path.toLowerCase() === "docs/decisions.md") bad("docs/decisions.md holds the owner's decisions");
+  // No part of the path is a link, whether it leads somewhere or not: a link is how a write under docs/ lands
+  // in another file. The file must not be the decisions file under another name (a hard link) either.
+  const info = (p) => { try { return lstatSync(p); } catch { return null; } };
+  let at = root;
+  for (const part of parts) {
+    at = join(at, part);
+    const st = info(at);
+    if (st && st.isSymbolicLink()) bad(`${relative(root, at).split(sep).join("/")} is a link`);
+    if (st && at !== join(root, ...parts) && !st.isDirectory()) bad(`${relative(root, at).split(sep).join("/")} is not a folder`);
+  }
   const file = join(root, ...parts);
-  const real = (p) => { try { return realpathSync(p); } catch { return null; } };
-  let at = file;
-  while (!existsSync(at)) at = dirname(at);
-  const docs = real(join(root, "docs"));
-  const here = real(at);
-  if (docs && here && here !== docs && !here.startsWith(docs + sep)) bad("it leads outside docs/ through a link");
-  if (docs && here && real(join(root, "docs", "decisions.md")) === here) bad("it is a link to docs/decisions.md");
+  const mine = info(file);
+  const decisions = info(join(root, "docs", "decisions.md"));
+  if (mine && !mine.isFile()) bad("it is not a file");
+  if (mine && decisions && mine.dev === decisions.dev && mine.ino === decisions.ino) bad("it is the same file as docs/decisions.md");
   return file;
 }
 
@@ -529,7 +535,10 @@ async function main(argv) {
     // Newest first: the entry goes above the first existing one, below whatever introduces the file.
     const at = firstEntryAt(old);
     const next = at < 0 ? `${old.replace(/\s*$/, "\n")}\n${entry}` : `${old.slice(0, at)}${entry}\n${old.slice(at)}`;
-    writeFileSync(file, next);
+    // O_NOFOLLOW: a link put there between the check above and this write is not followed.
+    mkdirSync(dirname(file), { recursive: true });
+    const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+    try { writeSync(fd, next); } finally { closeSync(fd); }
     console.log(`added to ${cfg.learnings}:\n${entry}`);
     return 0;
   }

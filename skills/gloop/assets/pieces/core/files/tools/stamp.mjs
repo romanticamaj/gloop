@@ -70,9 +70,10 @@ if (missing.length && existsSync(dir)) {
 }
 
 const ok = missing.length === 0;
-// What to run: a gate that judges others runs in one check with the gates it has not judged.
-const rerun = [...new Set([...apart.flatMap((a) => a.notJudged), ...missing])];
-const apartNote = apart.map((a) => `\n${a.gate} was green, but it did not judge this run of ${a.notJudged.join(", ")}: it runs last and judges the gates of its own run, so run them in one check.`).join("");
+// What to run: a gate that judges others gives its verdict over the gates of one run, so all that are needed
+// run in one check.
+const rerun = apart.length ? need : missing;
+const apartNote = apart.map((a) => `\n${a.gate} was green, but it did not judge this run of ${a.notJudged.join(", ")}: it runs last and judges the gates of its own run, so the needed gates run in one check.`).join("");
 if (args.json) console.log(JSON.stringify({ ok, tree, need, missing, ...(apart.length ? { notJudged: Object.fromEntries(apart.map((a) => [a.gate, a.notJudged])) } : {}), stamp: used }, null, 2));
 else if (ok) console.log(`stamp OK · tree ${tree.slice(0, 12)} · gates: ${need.join(", ") || "(none needed)"}${used && used.carried ? ` · carried from tree ${used.tree.slice(0, 12)} (only gate-free paths differ: ${used.differs.join(", ")})` : ""}`);
 else console.log(`no stamp covers tree ${tree.slice(0, 12)} · missing: ${missing.join(", ")}${apartNote}\nrun: node tools/gloop/check.mjs --gate ${rerun.join(" ")}`);
