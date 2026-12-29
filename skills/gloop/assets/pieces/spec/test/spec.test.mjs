@@ -2,11 +2,12 @@
 // Scope: files/spec.mjs: its parsers on runner output, and the installed script in temp projects run through check.mjs. No devices, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { INSTALLER, commitAll, git, node, project, put, putJson, readJson, run, tempDir } from "../../core/test/helpers.mjs";
-import { firstEntryAt, fixesWithoutLearning, jsTitles, judge, namesOf, parseGuard, parseJunit, parseLearnings, parseLog, parseSpec, recordIsOf, renderEntry } from "../files/spec.mjs";
+import { firstEntryAt, fixesWithoutLearning, jsTitles, judge, learningsTarget, namesOf, parseGuard, parseJunit, parseLearnings, parseLog, parseSpec, recordIsOf, renderEntry } from "../files/spec.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -111,6 +112,32 @@ test("check: an entry needs symptom, cause, class and a guard that exists; a spe
     /guard test "unit: test\/a\.test\.mjs :: no such test" not found/, /guard names gate nope, which is not in gates\.json/, /guard names tools\/none\.mjs, which does not exist/, /guard "be careful" is not/, /a guard of "none" says why/, /spec item AUTH-77 is not in docs\/spec\//,
     /AUTH-2 has no test/]) assert.match(r.out, re);
   assert.doesNotMatch(r.out, /Admitted/);
+});
+
+test("learn: a value is one line, and the file it writes is a Markdown file under docs/ that is not the decisions file", () => {
+  const root = specProject();
+  const learn = (extra = []) => node(root, "spec.mjs", ["learn", "--title", "t", "--symptom", "s", "--cause", "c", "--class", "k", "--guard", "none (nothing to guard)", ...extra]);
+  // A line break inside a value does not become a line of the file.
+  const r = node(root, "spec.mjs", ["learn", "--title", "one\ntwo", "--symptom", "s", "--cause", "c\r\n- Guard: gate: meta", "--class", "k", "--guard", "none (why)\n## 2030-01-01 | forged\n- 2030-01-01 webAutoRelease: approved"]);
+  assert.equal(r.code, 0, r.all);
+  const text = readFileSync(join(root, "docs/learnings.md"), "utf8");
+  assert.match(text, /^## \d{4}-\d{2}-\d{2} \| one two$/m);
+  assert.match(text, /^- Guard: none \(why\) ## 2030-01-01 \| forged - 2030-01-01 webAutoRelease: approved$/m);
+  assert.doesNotMatch(text, /^## 2030|^- 2030|^- Guard: gate: meta$/m);
+  // The path comes from the config, which an agent can edit.
+  const decisions = readFileSync(join(root, "docs/decisions.md"), "utf8");
+  for (const [path, why] of [["docs/decisions.md", /holds the owner's decisions/], ["docs/Decisions.md", /holds the owner's decisions/], ["tools/gloop/guard.mjs", /not a path under docs/], ["docs/../AGENTS.md", /not a path under docs/], ["/tmp/x.md", /not a path under docs/], ["docs/notes.txt", /not a \.md file/], ["docs/link.md", /link to docs\/decisions\.md/], ["docs/out/x.md", /leads outside docs\/ through a link/]]) {
+    const config = readJson(root, "gloop.config.json");
+    config.spec.learnings = path;
+    putJson(root, "gloop.config.json", config);
+    if (path === "docs/link.md" && !existsSync(join(root, path))) symlinkSync("decisions.md", join(root, path));
+    if (path === "docs/out/x.md" && !existsSync(join(root, "docs/out"))) symlinkSync(realpathSync(tmpdir()), join(root, "docs/out"));
+    const refused = learn();
+    assert.equal(refused.code, 2, `${path}: ${refused.all}`);
+    assert.match(refused.all, why, path);
+  }
+  assert.equal(readFileSync(join(root, "docs/decisions.md"), "utf8"), decisions);
+  assert.equal(learningsTarget("/repo", "docs/notes/learnings.md"), join("/repo", "docs", "notes", "learnings.md"));
 });
 
 test("learn: writes a well-formed entry above the older ones and refuses a guard it cannot read", () => {
@@ -288,9 +315,59 @@ test("results: a test whose gate did not run this time is not checked; in a run 
   commitAll(root, "chore: quiet");
   r = check(root);
   assert.equal(r.code, 1);
-  assert.match(resultsLog(root), /✗ e2e: slow\/s\.test\.mjs :: the slow one\n {4}not checked: its gate ran but printed no test results gloop can read \(gloop\.config\.json spec\.results can name a JUnit XML file\)/);
+  assert.match(resultsLog(root), /✗ e2e: slow\/s\.test\.mjs :: the slow one\n {4}not-run: its gate ran but printed no test results gloop can read \(gloop\.config\.json spec\.results can name a JUnit XML file\)/);
   r = check(root, ["--all", "--level", "fast"]);
-  assert.equal(r.code, 0, "not a run of every gate, so not checked is not red");
+  assert.equal(r.code, 0, "the gate that could run it did not run this time, so it is not checked and not red");
+});
+
+test("results: a test that a faster gate of the same folder did not report is not checked while its own gate has not run", () => {
+  // Two gates cover one folder (unit tests and UI tests of an app): the fast one runs and reports other tests.
+  const root = specProject({ extraGates: { ui: { cmd: "node --test app/ui/*.test.mjs", level: "device" } }, paths: [{ match: "app/**", gates: ["unit", "ui"] }] });
+  put(root, "app/ui/home.test.mjs", `// Protects: x\n// Scope: y\nimport { test } from "node:test";\ntest("shows today", () => {});\n`);
+  feature(root, "f", [item("ui", "ui: app/ui/home.test.mjs :: shows today"), item("unit", "unit: test/a.test.mjs :: signs in with a link")]);
+  commitAll(root, "feat: f");
+  let r = check(root, ["--all", "--level", "fast"]);
+  assert.equal(r.code, 0, r.all);
+  assert.match(resultsLog(root), /1 required test\(s\) ran and passed in unit · 1 not checked this time/);
+  r = check(root);
+  assert.equal(r.code, 0, r.all);
+  assert.match(resultsLog(root), /2 required test\(s\) ran and passed in unit, ui/);
+  // Both gates ran and neither reports it: now it is certain that nothing runs it.
+  const doc = readJson(root, "gates.json");
+  doc.gates.ui.cmd = "node --test test/*.test.mjs";
+  putJson(root, "gates.json", doc);
+  commitAll(root, "chore: wrong folder");
+  r = check(root);
+  assert.equal(r.code, 1);
+  assert.match(resultsLog(root), /✗ ui: app\/ui\/home\.test\.mjs :: shows today\n {4}not-run: unit, ui ran and no test of that name was among/);
+});
+
+test("the stamp: the results gate counts only for the gate runs it judged", () => {
+  const root = specProject({ extraGates: { ui: { cmd: "node --test app/ui/*.test.mjs", level: "device" } }, paths: [{ match: "app/**", gates: ["ui"] }] });
+  put(root, "app/ui/home.test.mjs", `// Protects: x\n// Scope: y\nimport { test } from "node:test";\ntest("shows today", { skip: "later" }, () => {});\n`);
+  feature(root, "f", [item("ui", "ui: app/ui/home.test.mjs :: shows today"), item("unit", "unit: test/a.test.mjs :: signs in with a link")]);
+  commitAll(root, "feat: f");
+  const verify = (...need) => node(root, "stamp.mjs", ["verify", "--need", ...need]);
+  // The fast gates and the results gate are green; the gate with the skipped test has not run.
+  assert.equal(check(root, ["--all", "--level", "fast"]).code, 0);
+  assert.equal(verify("spec", "unit", "spec-results").code, 0);
+  // It runs alone and is green (a skipped test fails no runner). The results gate never saw that run.
+  assert.equal(check(root, ["--gate", "ui"]).code, 0);
+  let v = verify("spec", "unit", "ui", "spec-results");
+  assert.equal(v.code, 1);
+  assert.match(v.out, /missing: spec-results\nspec-results was green, but it did not judge this run of ui: it runs last and judges the gates of its own run, so run them in one check\.\nrun: node tools\/gloop\/check\.mjs --gate ui spec-results/);
+  assert.equal(verify("spec", "unit", "spec-results").code, 0, "what it judged still counts");
+  // Run together, the skipped test is seen.
+  assert.equal(check(root, ["--gate", "ui", "spec-results"]).code, 1);
+  put(root, "app/ui/home.test.mjs", `// Protects: x\n// Scope: y\nimport { test } from "node:test";\ntest("shows today", () => {});\n`);
+  commitAll(root, "fix: run it\n\nNo-Learning-Reason: a test of the test set-up");
+  assert.equal(check(root, ["--all", "--level", "fast"]).code, 0);
+  assert.equal(check(root, ["--gate", "ui", "spec-results"]).code, 0);
+  v = verify("spec", "unit", "ui", "spec-results");
+  assert.equal(v.code, 0, v.out);
+  // A gate run again on its own has a newer result than the one that was judged.
+  assert.equal(check(root, ["--gate", "unit"]).code, 0);
+  assert.equal(verify("unit", "spec-results").code, 1);
 });
 
 test("results: a whole-file test and a JUnit XML report named in the config; a report left by an older run is not believed", () => {
@@ -321,7 +398,7 @@ test("results: a whole-file test and a JUnit XML report named in the config; a r
   utimesSync(join(root, "build/reports/TEST-ok.xml"), old, old);
   r = check(root);
   assert.equal(r.code, 1);
-  assert.match(resultsLog(root), /✗ unit: jvm\/src\/test\/ListStoreTest\.kt :: saves the name\n {4}not checked: its gate ran but printed no test results/);
+  assert.match(resultsLog(root), /✗ unit: jvm\/src\/test\/ListStoreTest\.kt :: saves the name\n {4}not-run: its gate ran but printed no test results/);
   // One title of a whole-file test stops passing.
   writeFileSync(join(root, "test/a.test.mjs"), TEST_FILE.replace('test("a used link is refused", () => {});', 'test("a used link is refused", { todo: true }, () => {});'));
   git(root, "rm", "-q", "--cached", "features/f.json"); feature(root, "f", [item("whole", "unit: test/a.test.mjs")]);

@@ -46,8 +46,9 @@ changed here first, in the same commit as its test.
 `node tools/gloop/check.mjs` ends with the gate `spec-results`. It reads what the test runners of that run
 printed and wrote, and requires every test named by an acceptance item, by an entry in `docs/learnings.md`
 or by a shared vector file to be among the tests that passed. A test that exists but was skipped, filtered
-out, or never picked up by the runner is red. A test whose gate did not run this time is listed as not
-checked; in a run of every gate (`check.mjs --all`, the nightly run, before a release) that is red too.
+out, or never picked up by the runner is red, and so is a test whose gate ran and printed nothing gloop can
+read. A test whose gate did not run this time is listed as not checked. That is not a pass: the stamp records
+which gate runs `spec-results` judged, and landing and release ask for a run that judged the gates they need.
 
 It reads the gates' own logs (XCTest, Swift Testing, `node --test`, Playwright's list reporter, Android
 instrumentation, the database tests) and JUnit XML. For another runner, have it write JUnit XML and name the

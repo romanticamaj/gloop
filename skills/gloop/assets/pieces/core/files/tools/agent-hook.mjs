@@ -23,14 +23,17 @@ const AGENTS = { codex: "Codex", gemini: "Gemini CLI" };
 
 // ── one file of a Codex patch: {path, kind: "add"|"update"|"delete", lines, moveTo} ────────────────────────
 // Marker lines are matched with the blanks around them removed, as the tool that applies the patch does.
-// `stray` on the result lists the lines that look like a marker and were not read as one: a patch with such a
-// line may touch a file this reader did not see, so the caller refuses it.
+// `stray` on the result lists the lines this reader will not decide about: one that looks like a marker and is
+// not exactly one, and an indented marker inside a file's section, which one reader takes as the next file and
+// another as a line of the current file. A patch with such a line may touch a file nobody checked, or change
+// a checked file in another way than the one judged, so the caller refuses it.
 export function patchFiles(patch) {
   const files = [];
   const stray = [];
   let current = null;
   for (const line of String(patch).split("\n")) {
     const mark = line.trim();
+    if (current && !line.startsWith("***") && /^\*{3}\s*(?:(?:add|update|delete)\s+file\b|move\s+to\b|end\s+patch\b|begin\s+patch\b|end\s+of\s+file\b)/i.test(mark)) { stray.push(mark); continue; }
     const head = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(mark);
     if (head) { current = { path: head[2].trim(), kind: head[1].toLowerCase(), lines: [], moveTo: null }; files.push(current); continue; }
     const move = /^\*\*\* Move to: (.+)$/.exec(mark);
@@ -93,7 +96,7 @@ export function translate(agent, call) {
       const files = patchFiles(text);
       // Nothing can be said about a patch whose files this reader cannot name, so it does not pass.
       if (!files.length) return [{ blocked: "this patch names no file in a form the hook can read (`*** Add File: <path>`, `*** Update File: <path>`, `*** Delete File: <path>`), so nothing in it could be checked." }];
-      if (files.stray.length) return [{ blocked: `this patch has a line that looks like a file marker and is not one the hook can read: ${files.stray[0]}. Write the markers exactly (\`*** Update File: <path>\`), so every file the patch touches is checked.` }];
+      if (files.stray.length) return [{ blocked: `this patch has a line that looks like a patch marker and that the hook cannot read for certain: ${files.stray[0]}. Write each marker exactly and at the start of its line (\`*** Update File: <path>\`); if the line is text of a file, change that file with a patch of its own that does not carry the line as context.` }];
       return files.flatMap((f) => {
         const target = resolve(cwd, f.path);
         let before = "";

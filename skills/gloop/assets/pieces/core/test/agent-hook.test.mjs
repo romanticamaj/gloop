@@ -84,12 +84,20 @@ test("Codex: a patch is judged file by file", () => {
 test("Codex: a patch whose file markers the hook cannot read does not pass", () => {
   // Markers are read with the blanks around them removed, as the patch tool reads them.
   assert.equal(patch("  *** Update File: tools/gloop/guard.mjs\n@@\n-x\n+y").code, 2, "an indented marker still names its file");
+  // Inside a file's section an indented marker is either the next file or a context line of this one, depending
+  // on who reads it. The hook does not pick: the patch is refused.
+  for (const inside of [" *** Update File: docs/other.md", " *** Move to: docs/elsewhere.md", " *** End Patch", "\t*** Delete File: tools/gloop/guard.mjs", " *** End of File"]) {
+    const r = patch(`*** Update File: docs/decisions.md\n@@\n${inside}\n+2026-01-01 webAutoRelease: approved`);
+    assert.equal(r.code, 2, inside);
+    assert.match(r.err, /looks like a patch marker and that the hook cannot read for certain/, inside);
+  }
+  assert.equal(patch("*** Add File: src/a.txt\n+one\n *** Update File: tools/gloop/guard.mjs\n@@\n-x\n+y").code, 2);
   assert.equal(patch("*** Update File: tools/gloop/guard.mjs   \n@@\n-x\n+y").code, 2);
   assert.deepEqual(patchFiles("\t*** Add File: a.txt \n+one").map((f) => [f.kind, f.path]), [["add", "a.txt"]]);
   for (const body of ["*** update file: tools/gloop/guard.mjs\n@@\n-x\n+y", "*** Add File: src/a.txt\n+one\n***Update File: tools/gloop/guard.mjs\n@@\n-x\n+y", "*** Add File: src/a.txt\n+one\n*** Move To: tools/gloop/guard.mjs"]) {
     const r = patch(body);
     assert.equal(r.code, 2, body);
-    assert.match(r.err, /looks like a file marker and is not one the hook can read|names no file in a form the hook can read/);
+    assert.match(r.err, /looks like a patch marker and that the hook cannot read for certain|names no file in a form the hook can read/);
   }
   const none = patch("@@\n-x\n+y");
   assert.equal(none.code, 2);

@@ -31,6 +31,26 @@ const ID_RE = new RegExp(`^${SPEC_ID}$`);
 const DEFAULTS = { dir: "docs/spec", learnings: "docs/learnings.md", vectors: ["shared/vectors"], results: {} };
 export const settings = (config) => ({ ...DEFAULTS, ...((config && config.spec) || {}) });
 
+// The file `learn` writes. The path comes from gloop.config.json, which an agent can edit, so it is held to a
+// Markdown file under docs/ that is not the decisions file, and to a place that is really inside docs/ (a link
+// that leads elsewhere is refused).
+export function learningsTarget(root, path) {
+  const parts = String(path || "").split("/");
+  const bad = (why) => { throw new Error(`spec.learnings in gloop.config.json is "${path}": ${why}. The learnings file is a Markdown file under docs/, for example docs/learnings.md.`); };
+  if (parts[0] !== "docs" || parts.length < 2 || parts.some((p) => !p || p === "." || p === "..") || /[\\\u0000-\u001f]/.test(path)) bad("it is not a path under docs/");
+  if (!/\.md$/i.test(path)) bad("it is not a .md file");
+  if (path.toLowerCase() === "docs/decisions.md") bad("docs/decisions.md holds the owner's decisions");
+  const file = join(root, ...parts);
+  const real = (p) => { try { return realpathSync(p); } catch { return null; } };
+  let at = file;
+  while (!existsSync(at)) at = dirname(at);
+  const docs = real(join(root, "docs"));
+  const here = real(at);
+  if (docs && here && here !== docs && !here.startsWith(docs + sep)) bad("it leads outside docs/ through a link");
+  if (docs && here && real(join(root, "docs", "decisions.md")) === here) bad("it is a link to docs/decisions.md");
+  return file;
+}
+
 // ── the spec ────────────────────────────────────────────────────────────────────────────────────────────────
 // An item is a list entry or a heading that starts with an id: "- **AUTH-1** A person can …", "### AUTH-2 (later) …".
 // Text inside a code fence is an example, not an item.
@@ -435,27 +455,40 @@ export function checkResults(root, d, state, seen) {
     if (have) have.from.push(`vector ${v.vector}`);
     else needs.push({ test: reader, file: reader, name: null, exists: true, manual: false, from: [`vector ${v.vector}`], spec: [] });
   }
+  // The gates that can run a test: those the path rules name for its file. A test known by name only, or a
+  // file no rule covers, may be run by any gate.
+  const gatesOf = (file) => {
+    const rules = file ? doc.paths.filter((r) => core.matchGlob(r.match, file)) : [];
+    return rules.length ? others.filter((g) => rules.some((r) => r.gates.includes(g))) : others;
+  };
   const rows = needs.map((need) => {
-    const candidates = (need.file ? core.planGates(doc, [need.file]).gates.map((g) => g.name) : Object.keys(doc.gates)).filter((g) => g !== seen.me && !doc.gates[g].last);
+    const candidates = gatesOf(need.file);
     const here = candidates.filter((g) => reporting.includes(g));
+    const idle = candidates.filter((g) => !ran.includes(g));
     let body = null;
     if (need.file) { try { body = readFileSync(join(root, need.file), "utf8"); } catch { body = null; } }
     const titles = !need.name && body && /\.(?:m?[jt]sx?)$/.test(need.file) ? jsTitles(body) : null;
     const records = here.flatMap((g) => seen.gates[g].records.map((r) => ({ ...r, gate: g })));
-    if (!here.length) return { ...need, status: "unchecked", gates: candidates, why: candidates.some((g) => ran.includes(g)) ? `its gate ran but printed no test results gloop can read (gloop.config.json spec.results can name a JUnit XML file)` : `none of its gates ran this time (${candidates.join(", ") || "no gate covers this file"})` };
     const verdict = judge({ file: need.file, name: need.name, titles }, records, body);
+    // Nothing of it among what was reported, and a gate that could run it did not run: not judged this time.
+    if (!verdict.records.length && idle.length) {
+      return { ...need, status: "unchecked", gates: candidates, why: here.length ? `not among the tests ${here.join(", ")} reported, and ${idle.join(", ")} did not run this time` : `none of its gates ran this time (${candidates.join(", ")})` };
+    }
     const row = { ...need, status: verdict.status, gates: here };
     if (verdict.status === "not-run") {
+      // Every gate that could run it ran.
       const near = records.filter((r) => recordIsOf(r, { file: need.file, name: null, titles }, body)).map((r) => r.name);
-      row.why = verdict.missing ? `these tests of the file did not pass in ${here.join(", ")}: ${verdict.missing.join("; ")}` : `${here.join(", ")} ran and no test of that name was among the ${records.length} it reported${near.length ? `; the file's tests that did run: ${[...new Set(near)].slice(0, 6).join("; ")}` : ""}`;
+      if (!candidates.length) row.why = "no gate covers this file (gates.json paths), so nothing runs it";
+      else if (!here.length) row.why = "its gate ran but printed no test results gloop can read (gloop.config.json spec.results can name a JUnit XML file)";
+      else row.why = verdict.missing ? `these tests of the file did not pass in ${here.join(", ")}: ${verdict.missing.join("; ")}` : `${here.join(", ")} ran and no test of that name was among the ${records.length} it reported${near.length ? `; the file's tests that did run: ${[...new Set(near)].slice(0, 6).join("; ")}` : ""}`;
     } else if (verdict.status === "skipped") row.why = `skipped in ${[...new Set(verdict.records.map((r) => r.gate))].join(", ")}; a skipped test proves nothing`;
     else if (verdict.status === "failed") row.why = `failed in ${[...new Set(verdict.records.filter((r) => r.status === "fail").map((r) => r.gate))].join(", ")}`;
     return row;
   });
-  const bad = rows.filter((r) => ["not-run", "skipped", "failed"].includes(r.status));
+  // A test that was not checked is no problem for this run: check.mjs records which gates this gate judged,
+  // and stamp.mjs verify asks for a run that judged the gates it needs.
+  const problems = rows.filter((r) => ["not-run", "skipped", "failed"].includes(r.status));
   const unchecked = rows.filter((r) => r.status === "unchecked");
-  // In a run of every gate, a test nothing could vouch for is a problem too.
-  const problems = [...bad, ...(full ? unchecked : [])];
   return { rows, problems, full, ran, reporting, passed: rows.filter((r) => r.status === "passed").length, unchecked: unchecked.length };
 }
 
@@ -479,16 +512,19 @@ async function main(argv) {
   if (command === "learn") {
     const cfg = settings(core.loadConfig(root));
     for (const k of ["title", "symptom", "cause", "class"]) if (!args[k] || !String(args[k]).trim()) core.fail(`learn needs --${k}\n${USAGE}`);
-    const guards = (args.guard || []).map((g) => g.trim()).filter(Boolean);
+    // Every field is one line without control characters: a line break inside a value would start a line of
+    // its own in the file.
+    const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
+    const guards = (args.guard || []).map(oneLine).filter(Boolean);
     if (!guards.length) core.fail(`learn needs at least one --guard: "<layer>: <file> :: <test>", "gate: <name>", "rule: <file>" or "none (<why>)"`);
     for (const g of guards) { const p = parseGuard(g); if (p.kind === "unknown" || (p.kind === "none" && !p.why)) core.fail(`--guard "${g}" is not "<layer>: <file> :: <test>", "gate: <name>", "rule: <file>" or "none (<why>)"`); }
     const spec = (args.spec || []).flatMap((s) => s.split(/[\s,]+/)).filter(Boolean);
     for (const id of spec) if (!ID_RE.test(id)) core.fail(`--spec ${id} is not a spec item id such as AUTH-1`);
     const date = args.date || core.today();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) core.fail("--date is YYYY-MM-DD");
-    const oneLine = (s) => String(s).replace(/\s*\r?\n\s*/g, " ").trim();
     const entry = renderEntry({ date, title: oneLine(args.title), symptom: oneLine(args.symptom), cause: oneLine(args.cause), cls: oneLine(args.class), guards, spec });
-    const file = join(root, cfg.learnings);
+    let file;
+    try { file = learningsTarget(root, cfg.learnings); } catch (e) { core.fail(e.message); }
     const old = existsSync(file) ? readFileSync(file, "utf8") : "# Learnings\n";
     // Newest first: the entry goes above the first existing one, below whatever introduces the file.
     const at = firstEntryAt(old);
@@ -532,7 +568,7 @@ async function main(argv) {
   if (args.json) console.log(JSON.stringify({ ok: !res.problems.length, full: res.full, gatesRead: res.reporting, rows: res.rows.map(({ test, status, why, from, gates }) => ({ test, status, why: why || null, from, gates })) }, null, 2));
   else {
     for (const r of res.problems) console.log(`✗ ${r.test}\n    ${r.status === "unchecked" ? "not checked" : r.status}: ${r.why}\n    needed by: ${r.from.join("; ")}`);
-    const tail = `${res.passed} required test(s) ran and passed in ${res.reporting.join(", ") || "no gate"}${res.unchecked ? ` · ${res.unchecked} not checked this time${res.full ? "" : " (their gates did not run)"}` : ""}`;
+    const tail = `${res.passed} required test(s) ran and passed in ${res.reporting.join(", ") || "no gate"}${res.unchecked ? ` · ${res.unchecked} not checked this time (their gates did not run)` : ""}`;
     console.log(res.problems.length ? `spec-results: ${res.problems.length} problem(s) · ${tail}` : `spec-results: ok · ${tail}`);
   }
   return res.problems.length ? 1 : 0;

@@ -155,7 +155,9 @@ All scripts reject unknown flags with exit 2. A gate or script that cannot find 
 - List device locks before `machine-heavy-build`.
 - `"last": true` marks a gate that judges what the other gates did (the `spec` piece's `spec-results`). It
   runs after every other gate of the run, whatever its level and its place in the file, and only when all of
-  them are green; otherwise it is `not-run`.
+  them are green; otherwise it is `not-run`. Its stamp entry lists the gate runs it judged (`judged`), and
+  `stamp.mjs verify` counts it only for those: a gate that went green in a run of its own, or again after the
+  last gate ran, is `notJudged` until one check runs both (`check.mjs --gate <gate> <last gate>`).
 
 ### `check.mjs`
 

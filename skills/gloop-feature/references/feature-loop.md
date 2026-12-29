@@ -91,7 +91,8 @@ node tools/gloop/features.mjs phase <id> build --end
 With the `spec` piece every such check ends with the gate `spec-results`: each test an acceptance item
 names must be among the tests the runners of that run reported as passed. Red there means the test did not
 run (skipped, not matched by the runner, missing from the project file), whatever `feature-status` says
-about it existing.
+about it existing. It judges the gates of its own run, so a gate you run by name is named together
+with it (`check.mjs --gate ios-ui-phone spec-results`); otherwise `stamp.mjs verify` reports it as not judged.
 
 `gates` lists what a review needs stamped on this exact tree: the non-device gates the change selects and
 the gate that holds each acceptance item's test. If it names a device gate (an item's test is a UI test),

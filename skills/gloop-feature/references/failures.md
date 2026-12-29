@@ -34,8 +34,13 @@ manifest to match something else that ran.
 | It says | Meaning | What to do |
 |---|---|---|
 | `skipped` | The test ran as skipped, ignored or todo | Remove the skip, or change the acceptance item with the owner (`decisions.md`). A skipped test proves nothing |
-| `not-run` | Its gate ran and reported other tests, not this one | The runner does not reach it: the file is outside the runner's pattern, not in the Xcode target, filtered by `-only`, or renamed. The message lists what did run in that file |
-| `not checked` | No gate that could run it ran this time | Nothing, in a partial check. In a run of every gate (`check.mjs --all`, the nightly run) it is red: the gate prints nothing gloop can read, so have the runner write JUnit XML and name it under `spec.results.<gate>` in `gloop.config.json` |
+| `not-run` | Every gate that could run it ran, and none reported it | The runner does not reach it: the file is outside the runner's pattern, not in the Xcode target, filtered by `-only`, or renamed. The message lists what did run in that file. If it says the gate printed nothing gloop can read, have the runner write JUnit XML and name it under `spec.results.<gate>` in `gloop.config.json` |
+| `not checked` | A gate that could run it did not run this time (a `--level fast` run, a gate named with `--gate`) | Nothing in this run. It is not a pass: see below |
 | `failed` | It failed in a gate that was reported green | The gate's script lost the failure; fix the script first |
 
 `node tools/gloop/spec.mjs results --json` gives the same per test, for the last check run on these files.
+
+`spec-results` judges the gates of its own run. `stamp.mjs verify` (landing, release) therefore does not
+count it for a gate that went green in another run, and says `spec-results was green, but it did not judge
+this run of <gate>`. Run them in one check: `node tools/gloop/check.mjs --gate <gate> spec-results`. A check
+without `--gate` always includes it.

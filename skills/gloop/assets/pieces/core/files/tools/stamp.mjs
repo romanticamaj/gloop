@@ -43,12 +43,21 @@ if (args.need) {
 
 const dir = join(mainRoot(root), ".gloop", "stamps");
 const read = (file) => { try { return JSON.parse(readFileSync(join(dir, file), "utf8")); } catch { return null; } };
-const covers = (stamp) => need.filter((g) => !(stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === true));
+// A gate marked last (gates.json) judges the other gates of its run, so its green counts only for the runs it
+// saw: each other needed gate must be in its `judged` list with the time that gate's entry has now.
+const unjudged = (stamp, g) => (doc.gates[g].last === true
+  ? need.filter((n) => n !== g && doc.gates[n].last !== true && stamp.gates[n] && stamp.gates[n].ok === true && !((stamp.gates[g].judged || {})[n] === stamp.gates[n].at))
+  : []);
+const covers = (stamp) => need.filter((g) => !(stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === true && !unjudged(stamp, g).length));
 
 let used = null;
 let missing = need;
 const exact = existsSync(join(dir, `${tree}.json`)) ? read(`${tree}.json`) : null;
-if (exact && exact.tree === tree) { used = { tree, carried: false }; missing = covers(exact); }
+let apart = [];
+if (exact && exact.tree === tree) {
+  used = { tree, carried: false }; missing = covers(exact);
+  apart = missing.filter((g) => exact.gates && exact.gates[g] && exact.gates[g].ok === true).map((g) => ({ gate: g, notJudged: unjudged(exact, g) }));
+}
 if (missing.length && existsSync(dir)) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && f !== `${tree}.json`)) {
     const stamp = read(file);
@@ -56,12 +65,15 @@ if (missing.length && existsSync(dir)) {
     const diff = tryGit(["diff", "--name-only", "--no-renames", stamp.tree, tree], { cwd: root });
     if (!diff.ok) continue;
     const paths = diff.out.split("\n").filter(Boolean);
-    if (paths.length && selectsNoGates(doc, paths)) { used = { tree: stamp.tree, carried: true, differs: paths }; missing = []; break; }
+    if (paths.length && selectsNoGates(doc, paths)) { used = { tree: stamp.tree, carried: true, differs: paths }; missing = []; apart = []; break; }
   }
 }
 
 const ok = missing.length === 0;
-if (args.json) console.log(JSON.stringify({ ok, tree, need, missing, stamp: used }, null, 2));
+// What to run: a gate that judges others runs in one check with the gates it has not judged.
+const rerun = [...new Set([...apart.flatMap((a) => a.notJudged), ...missing])];
+const apartNote = apart.map((a) => `\n${a.gate} was green, but it did not judge this run of ${a.notJudged.join(", ")}: it runs last and judges the gates of its own run, so run them in one check.`).join("");
+if (args.json) console.log(JSON.stringify({ ok, tree, need, missing, ...(apart.length ? { notJudged: Object.fromEntries(apart.map((a) => [a.gate, a.notJudged])) } : {}), stamp: used }, null, 2));
 else if (ok) console.log(`stamp OK · tree ${tree.slice(0, 12)} · gates: ${need.join(", ") || "(none needed)"}${used && used.carried ? ` · carried from tree ${used.tree.slice(0, 12)} (only gate-free paths differ: ${used.differs.join(", ")})` : ""}`);
-else console.log(`no stamp covers tree ${tree.slice(0, 12)} · missing: ${missing.join(", ")}\nrun: node tools/gloop/check.mjs --gate ${missing.join(" ")}`);
+else console.log(`no stamp covers tree ${tree.slice(0, 12)} · missing: ${missing.join(", ")}${apartNote}\nrun: node tools/gloop/check.mjs --gate ${rerun.join(" ")}`);
 process.exit(ok ? 0 : 1);

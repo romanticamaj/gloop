@@ -2,7 +2,7 @@
 // Scope: stamp.mjs against stamps written by check.mjs in temp git repos; no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commitAll, git, node, project, put, setGates } from "./helpers.mjs";
+import { commitAll, git, node, project, put, readJson, setGates } from "./helpers.mjs";
 
 function checked() {
   const root = project();
@@ -106,4 +106,33 @@ test("--need takes gates separated by spaces or by commas, and still refuses a n
   const r = node(root, "stamp.mjs", ["verify", "--need", "meta,nope"]);
   assert.notEqual(r.code, 0);
   assert.match(r.all, /nope/);
+});
+
+test("a gate marked last counts only for the gate runs it judged: a gate run apart from it, or again after it, is not covered", () => {
+  const root = project();
+  setGates(root, { judge: { cmd: "true", last: true }, unit: { cmd: "true" }, ui: { cmd: "true", level: "device" } });
+  const tree = node(root, "stamp.mjs", ["tree"]).out.trim();
+  const stamp = () => readJson(root, `.gloop/stamps/${tree}.json`);
+  assert.equal(node(root, "check.mjs", ["--all", "--level", "fast"]).code, 0);
+  assert.deepEqual(Object.keys(stamp().gates.judge.judged), ["unit"]);
+  assert.equal(stamp().gates.judge.judged.unit, stamp().gates.unit.at);
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "unit", "judge"]).code, 0);
+  // Another gate goes green in a run of its own: the stamp has it, the last gate never saw it.
+  assert.equal(node(root, "check.mjs", ["--gate", "ui"]).code, 0);
+  let r = node(root, "stamp.mjs", ["verify", "--json"]);
+  assert.equal(r.code, 1);
+  assert.deepEqual([JSON.parse(r.out).missing, JSON.parse(r.out).notJudged], [["judge"], { judge: ["ui"] }]);
+  assert.match(node(root, "stamp.mjs", ["verify"]).out, /judge was green, but it did not judge this run of ui[^\n]*\nrun: node tools\/gloop\/check\.mjs --gate ui judge/);
+  // One check with both: what the last gate judged before and is still in the stamp stays judged.
+  assert.equal(node(root, "check.mjs", ["--gate", "ui", "judge"]).code, 0);
+  assert.deepEqual(Object.keys(stamp().gates.judge.judged).sort(), ["ui", "unit"]);
+  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
+  // A gate run again alone has a newer result than the judged one.
+  assert.equal(node(root, "check.mjs", ["--gate", "unit"]).code, 0);
+  r = node(root, "stamp.mjs", ["verify", "--json"]);
+  assert.deepEqual(JSON.parse(r.out).notJudged, { judge: ["unit"] });
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "ui", "judge"]).code, 0, "the other gate's judged run still stands");
+  // A stamp whose last gate has no list (written before this rule) covers no other gate.
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
+  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
 });
