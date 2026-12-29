@@ -1267,6 +1267,9 @@ test("release-check: a gate for a real device is not needed for a release, and a
   body.gates["ios-ui-device"] = { ok: false, at: new Date().toISOString() };
   write(root, `.gloop/stamps/${tree}.json`, JSON.stringify(body));
   assert.equal(stampCheck().ok, false, "it ran on this tree and was red");
+  const tagged = tool(root, "version.mjs", "tag", "--target", "ios", "--gates", "full", "--build", "7");
+  assert.equal(tagged.code, 1, tagged.out + tagged.err);
+  assert.match(tagged.err, /cannot record "full green" for ios: ios-ui-device ran on this tree and was red/);
   body.gates["ios-ui-device"] = { ok: true, seconds: 1, at: new Date().toISOString() };
   write(root, `.gloop/stamps/${tree}.json`, JSON.stringify(body));
   assert.equal(stampCheck().ok, true);

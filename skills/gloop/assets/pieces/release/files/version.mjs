@@ -115,8 +115,18 @@ function tag(root, o) {
   // what the stamp for exactly this tree shows green
   const tree = treeOf(root, commit);
   const green = [...new Set(readStamps(root).filter((s) => s.tree === tree).flatMap(greenGates))];
+  // A gate with a `when` probe (a real device) is not needed for the claim, but a red run of one contradicts it:
+  // the same rule as release-check, asked of stamp.mjs.
+  const probedOf = (names) => names.filter((g) => gatesJson.gates[g]?.when);
+  const redProbed = (names) => {
+    if (!names.length) return [];
+    const r = spawnSync(process.execPath, [join(root, "tools", "gloop", "stamp.mjs"), "verify", "--ref", commit, "--json", "--when-ran", ...names], { cwd: root, encoding: "utf8" });
+    try { return JSON.parse(r.stdout).missing || []; } catch { return names; }
+  };
   if (o.gates === "full") {
     // full for a target = every gate that covers it (release-plan's rule), read from the tree being tagged
+    const red = redProbed(probedOf(targetGates(gatesJson, trackedPaths(root, commit), o.target, rel).gates));
+    if (red.length) { console.error(`cannot record "full green" for ${o.target}: ${red.join(", ")} ran on this tree and was red`); return 1; }
     const missing = targetGates(gatesJson, trackedPaths(root, commit), o.target, rel).gates.filter((g) => !gatesJson.gates[g]?.when && !green.includes(g));
     if (missing.length) { console.error(`cannot record "full green" for ${o.target}: the stamp for tree ${short(tree)} lacks ${missing.join(", ")}`); return 1; }
   }
@@ -129,6 +139,8 @@ function tag(root, o) {
       console.error(`cannot record "changes green": ${plan.base.label} already points at ${short(commit)}, so the plan of this release cannot be recomputed. Pass --base <the previous release commit>.`);
       return 1;
     }
+    const red = redProbed(plan.probed || []);
+    if (red.length) { console.error(`cannot record "changes green": ${red.join(", ")} ran on this tree and was red`); return 1; }
     const missing = plan.gates.filter((g) => !green.includes(g));
     if (missing.length) { console.error(`cannot record "changes green": the plan for ${o.target} at ${short(commit)} (level ${plan.level}) needs ${plan.gates.join(", ")}; the stamp for tree ${short(tree)} lacks ${missing.join(", ")}`); return 1; }
   }

@@ -1,7 +1,7 @@
 {
   "name": "gloop",
   "description": "Start and run a product repo with a coding agent: scaffold a mobile app, backend and website with a test harness the agent can run unattended, build features in a verified loop across sessions, and deploy or release from the command line only after the owner says go.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "Gary Hsieh",
     "url": "https://github.com/romanticamaj"

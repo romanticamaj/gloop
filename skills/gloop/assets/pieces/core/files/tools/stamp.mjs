@@ -19,12 +19,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { changeBase, fail, git, loadGates, mainRoot, parseArgs, planGates, repoRoot, selectsNoGates, treeHash, treeOfRef, tryGit } from "./lib.mjs";
 
-const USAGE = "usage: node tools/gloop/stamp.mjs verify [--ref <rev>] [--need <gate>… [--when-ran <gate>…] | --plan-base <ref>] [--json]\n       node tools/gloop/stamp.mjs tree [--ref <rev>]";
+const USAGE = "usage: node tools/gloop/stamp.mjs verify [--ref <rev>] [--need <gate>…] [--when-ran <gate>…] | --plan-base <ref>] [--json]\n       node tools/gloop/stamp.mjs tree [--ref <rev>]";
 const args = parseArgs(process.argv.slice(2), { "--ref": "value", "--need": "list", "--when-ran": "list", "--plan-base": "value", "--json": "bool" }, USAGE);
 const [command, ...extra] = args._;
 if (!["verify", "tree"].includes(command) || extra.length) fail(USAGE);
 if (args.need && args.planBase) fail(`use --need or --plan-base, not both\n${USAGE}`);
-if (args.whenRan && !args.need) fail(`--when-ran goes with --need\n${USAGE}`);
+if (args.whenRan && args.planBase) fail(`--when-ran goes with --need, not with --plan-base\n${USAGE}`);
 
 const root = repoRoot();
 const isCommit = (ref) => tryGit(["rev-parse", "--verify", "-q", `${ref}^{commit}`], { cwd: root }).ok;
@@ -35,8 +35,8 @@ if (command === "tree") { console.log(tree); process.exit(0); }
 const doc = loadGates(root);
 let need;
 let probed = [];   // gates with a `when` probe that the request covers: needed only where a stamp says they were red
-if (args.need) {
-  args.need = [...new Set(args.need.flatMap((g) => g.split(",")).map((g) => g.trim()).filter(Boolean))];
+if (args.need || args.whenRan) {
+  args.need = [...new Set((args.need || []).flatMap((g) => g.split(",")).map((g) => g.trim()).filter(Boolean))];
   for (const g of args.need) if (!doc.gates[g]) fail(`gate ${g} is not defined in gates.json`);
   need = args.need;
   // --when-ran: gates with a probe that the caller's plan selects. Not needed, but red if their newest run was.

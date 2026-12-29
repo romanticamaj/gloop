@@ -31,7 +31,20 @@ sy_local() { sy_json "$(sy_local_file)" "${1}" "${2:-}"; }
 # read from the main checkout's machine file only: that is the file the guard keeps an agent from changing, and
 # a file of that name written into a worktree does not count.
 sy_git_here() {
-  env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_NAMESPACE -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM git -C "${SY_ROOT}" "$@"
+  (
+    for v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "${v}"; done
+    git -C "${SY_ROOT}" "$@"
+  )
+}
+# Is this folder, or one above it, a git checkout (whether or not git can read it)?
+sy_under_git() {
+  local d="${SY_ROOT}"
+  while [ -n "${d}" ]; do
+    if [ -e "${d}/.git" ]; then return 0; fi
+    if [ "${d}" = "/" ]; then return 1; fi
+    d="$(dirname "${d}")"
+  done
+  return 1
 }
 sy_owner_local() {
   # git is asked about this folder and nothing else: variables that point it at another repository are dropped.
@@ -39,7 +52,7 @@ sy_owner_local() {
   common="$(sy_git_here rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   prefix="$(sy_git_here rev-parse --show-prefix 2>/dev/null || true)"
   if [ -n "${common}" ]; then sy_json "$(dirname "${common}")/${prefix}gloop.local.json" "${1}" "${2:-}"
-  elif [ -e "${SY_ROOT}/.git" ]; then printf '%s' "${2:-}"   # a checkout git cannot read: nothing is switched on
+  elif sy_under_git; then printf '%s' "${2:-}"   # a checkout git cannot read: nothing is switched on
   else sy_json "${SY_ROOT}/gloop.local.json" "${1}" "${2:-}"; fi
 }
 sy_config() { sy_json "${SY_ROOT}/gloop.config.json" "${1}" "${2:-}"; }

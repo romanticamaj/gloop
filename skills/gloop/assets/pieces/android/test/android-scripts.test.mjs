@@ -547,6 +547,13 @@ test("device.sh in a git worktree: whether a real device may be used is read fro
     assert.equal(r.status, 1, JSON.stringify(env));
     assert.match(r.stderr, /not switched on for this machine/);
   }
+  // A worktree git cannot read switches nothing on, whatever its own file says.
+  const gitFile = readFileSync(join(p.root, "wt/.git"), "utf8");
+  writeFileSync(join(p.root, "wt/.git"), "not a git file\n");
+  r = p.run(inTree, ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not switched on for this machine/);
+  writeFileSync(join(p.root, "wt/.git"), gitFile);
   writeFileSync(join(p.root, "gloop.local.json"), JSON.stringify(BASE_LOCAL));
   writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ androidDevice: "off" }));
   r = p.run(inTree, ["pick"]);

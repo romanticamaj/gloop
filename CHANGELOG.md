@@ -3,6 +3,8 @@
 Each piece also has its own version in its `piece.json`; `gloop.mjs upgrade` uses those to tell a project
 what moved.
 
+## 0.2.0
+
 - Real devices. `ios` 0.2.0 and `android` 0.2.0 add the gates `ios-ui-device` and `android-ui-device`: the
   UI tests on the real phone or tablet attached to this machine. It is off until the owner switches it on for the machine
   (`iosDevice` / `androidDevice` in `gloop.local.json`); then `scripts/device.sh` finds the device, and with

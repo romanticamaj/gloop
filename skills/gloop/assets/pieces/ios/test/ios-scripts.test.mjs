@@ -437,6 +437,13 @@ test("device.sh in a git worktree: whether a real device may be used is read fro
     assert.equal(r.status, 1, JSON.stringify(env));
     assert.match(r.stderr, /not switched on for this machine/);
   }
+  // A worktree git cannot read switches nothing on, whatever its own file says.
+  const gitFile = readFileSync(join(p.root, "wt/.git"), "utf8");
+  writeFileSync(join(p.root, "wt/.git"), "not a git file\n");
+  r = p.run(inTree, ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not switched on for this machine/);
+  writeFileSync(join(p.root, "wt/.git"), gitFile);
   // And the other way round: the owner's "auto" in the main checkout counts in the worktree.
   writeFileSync(join(p.root, "gloop.local.json"), JSON.stringify(LOCAL));
   writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ iosDevice: "off" }));
