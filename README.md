@@ -184,6 +184,9 @@ back into the piece.
 bash test.sh        # validates every piece and runs every self-test; no network, no devices, about five minutes
 ```
 
+Every push runs the same suite on macOS and Linux with Node 20 and 22; tests that need macOS or a newer Node
+skip themselves elsewhere.
+
 Pieces live in `skills/gloop/assets/pieces/<piece>/`; the format is in
 `skills/gloop/references/pieces.md`. A fix made in a project goes back into the piece with a test, then
 `gloop.mjs upgrade` carries it to other projects. See [CONTRIBUTING.md](CONTRIBUTING.md).

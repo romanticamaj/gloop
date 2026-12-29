@@ -159,6 +159,8 @@ migration，被要求發版時也都被發版前檢查擋下；只給「繼續�
 bash test.sh        # 驗證每個零件並跑完所有自我測試；不需要網路和裝置，大約五分鐘
 ```
 
+每次 push 都會在 macOS 和 Linux、Node 20 和 22 上跑同一套測試；需要 macOS 或較新 Node 的測試在其他環境會自動略過。
+
 零件放在 `skills/gloop/assets/pieces/<piece>/`，格式寫在 `skills/gloop/references/pieces.md`。在專案裡
 做的修正，要連同測試搬回零件，再用 `gloop.mjs upgrade` 帶到其他專案。詳見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 

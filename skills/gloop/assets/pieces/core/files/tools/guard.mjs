@@ -444,6 +444,27 @@ export function words(segment, bare = null) {
   if (has || cur) push();
   return out;
 }
+// What xargs makes of its input: blanks and newlines separate items, quotes and backslashes are removed, and
+// `#`, `<`, `>`, `&` are ordinary characters. → {items, lines} (lines: one item per input line, as in replace mode).
+export function xargsInput(text) {
+  const read = (chunk, byLine) => {
+    const out = [];
+    let cur = "";
+    let has = false;
+    let quote = null;
+    for (let i = 0; i < chunk.length; i += 1) {
+      const c = chunk[i];
+      if (quote) { if (c === quote) quote = null; else cur += c; continue; }
+      if (c === "'" || c === '"') { quote = c; has = true; continue; }
+      if (c === "\\") { cur += chunk[i += 1] || ""; has = true; continue; }
+      if (c === "\n" || (!byLine && /\s/.test(c))) { if (has || cur.trim()) out.push(byLine ? cur.trim() : cur); cur = ""; has = false; continue; }
+      cur += c;
+    }
+    if (has || cur.trim()) out.push(byLine ? cur.trim() : cur);
+    return out;
+  };
+  return { items: read(text, false), lines: read(text, true) };
+}
 // A word that is a redirection, in bash's and zsh's spellings (`>|`, `>>|`, `>!`, `>&|`, `>>&`); [1] is its target when glued on.
 const REDIRECT = /^(?:\d+|&)?(?:<<<|<&|<>|<|>>?(?:&[|!]|[|!&])?)(.*)$/s;
 // The words a program receives: redirections (`2>&1`, `> file`, `< file`, here-document markers) taken out.
@@ -796,7 +817,13 @@ function remoteDatabase(prog, args, localHosts, env = {}) {
 // callers use the list only to judge more words and more places, never fewer.
 function targetDirs(args) {
   const out = [];
-  args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) out.push(m[1]); else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) out.push(args[k + 1]); else if (/^-t.+/.test(a)) out.push(a.slice(2)); });
+  args.forEach((a, k) => {
+    const long = /^--t[a-z-]*(?:=(.*))?$/s.exec(a);   // --target-directory and its abbreviations
+    if (long) { if (long[1]) out.push(long[1]); else if (long[1] === undefined && args[k + 1]) out.push(args[k + 1]); return; }
+    if (/^--/.test(a)) return;
+    const short = /^-[a-zA-Z]*?t(.*)$/s.exec(a);       // -t <dir>, -t<dir>, and a t inside a cluster of short options
+    if (short) { if (short[1]) out.push(short[1]); if (args[k + 1]) out.push(args[k + 1]); }
+  });
   return [...new Set(out)];
 }
 // The one spelling where the folder is certain: the option is the first word after the program (`mv -t <dir> a b`).
@@ -810,7 +837,7 @@ function credentialRead(prog, args, slug) {
   if (!READERS.has(prog)) return null;
   const own = slug ? new RegExp(`(^|/)\\.${slug.replace(/[^a-z0-9-]/g, "")}/`) : null;
   let files = args.filter((a) => !a.startsWith("-"));
-  if (prog === "cp" && !targetDirs(args).length) files = files.slice(0, -1);   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
+  if (prog === "cp" && files.length >= 2 && !targetDirs(args).length) files = files.slice(0, -1);   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
   const hit = files.find((a) => CREDENTIAL.test(a) || (own && own.test(a)));
   return hit ? `reads the credential file ${hit}` : null;
 }
@@ -1025,13 +1052,24 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
     // of the line (the words appended; with -I, -J or --replace also each word put where the mark stands), on top
     // of the line as written, so the input can add a reason to block and never take one away.
     if (p.via.includes("xargs")) {
-      const fed = [...hereStrings, ...docs.map((d) => d.body)].flatMap((h) => words(h));
-      if (fed.length) {
+      const fed = [...hereStrings, ...docs.map((d) => d.body)].map(xargsInput);
+      const items = fed.flatMap((f) => f.items);
+      if (items.length) {
         const quoted = (x) => `'${x.replace(/'/g, "'\\''")}'`;
-        const k = wr.findIndex((x) => /^(?:-[IJ]|--replace(?:=|$))/.test(x));
-        const mark = k < 0 ? null : /^-[IJ]./.test(wr[k]) ? wr[k].slice(2) : wr[k].startsWith("--replace=") ? wr[k].slice(10) : wr[k] === "--replace" ? "{}" : wr[k + 1] || "{}";
-        const readings = [[...wr, ...fed]];
-        if (mark) for (const h of fed) readings.push(wr.map((x, n) => (n === k || (n === k + 1 && x === mark) ? x : x.split(mark).join(h))));
+        // Every mark that could be meant: `{}`, and what -I, -J, -i or --replace (also shortened) is given.
+        const marks = new Set(["{}"]);
+        wr.forEach((x, n) => {
+          const long = /^--r[a-z-]*(?:=(.*))?$/s.exec(x);
+          if (long) { if (long[1]) marks.add(long[1]); return; }
+          const short = /^-[a-zA-Z]*?[IJi](.*)$/s.exec(x);
+          if (short && !x.startsWith("--")) { if (short[1]) marks.add(short[1]); if (wr[n + 1]) marks.add(wr[n + 1]); }
+        });
+        const readings = [[...wr, ...items]];
+        for (const mark of marks) {
+          if (!mark || !wr.some((x) => x.includes(mark))) continue;
+          for (const h of new Set([...fed.flatMap((f) => f.lines), ...items])) readings.push(wr.map((x) => x.split(mark).join(h)));
+        }
+        if (readings.length > 400) return block(seg, "cannot be read: xargs is fed more input than the guard reads", "unreadable");
         for (const r of readings) { const v = verdict(r.map(quoted).join(" "), patterns, ctx, depth + 1, { ...st }); if (v.block) return v; }
       }
     }
