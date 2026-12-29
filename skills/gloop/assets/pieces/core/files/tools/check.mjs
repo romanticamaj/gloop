@@ -141,6 +141,19 @@ const treeAfter = treeHash(root);
 let exit = bad.length ? 1 : 0;
 let stamp = null;
 let changedDuringRun = null;
+// A gate with a `when` probe is not needed for a stamp while what it tests on is not there. When it was there
+// and the gate was red, that is recorded for this tree, so an earlier stamp of the same tree (written while the
+// phone was not attached) does not cover the red run. A green run of the gate, or other code, clears it.
+const failedProbed = Object.entries(results).filter(([name, r]) => doc.gates[name].when && ["red", "hang"].includes(r.status));
+if (failedProbed.length && treeAfter === treeBefore) {
+  const file = join(mainRoot(root), ".gloop", "stamps", `${treeBefore}.json`);
+  mkdirSync(dirname(file), { recursive: true });
+  let prev = { tree: treeBefore, head: null, gates: {}, level };
+  if (existsSync(file)) { try { prev = JSON.parse(readFileSync(file, "utf8")); } catch { /* a stamp that cannot be read covers nothing */ } }
+  const gates = { ...(prev.gates || {}) };
+  for (const [name, r] of failedProbed) gates[name] = { ok: false, at: r.at || new Date().toISOString() };
+  writeFileSync(file, `${JSON.stringify({ ...prev, tree: treeBefore, gates }, null, 2)}\n`);
+}
 if (!bad.length && treeAfter !== treeBefore) {
   exit = 4;
   const diff = tryGit(["diff", "--name-only", "--no-renames", treeBefore, treeAfter], { cwd: root });

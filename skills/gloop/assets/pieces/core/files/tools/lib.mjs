@@ -310,7 +310,10 @@ export const LOCAL_SHAPES = ["string", "host", "port", "path", "list", "endpoint
 // Keys of gloop.local.json that only the owner writes, by hand: the guard reads them as policy, so the installer's
 // `set --local` refuses them and no agent edit may change them. Until the owner has written one it is a pending
 // owner step, not something a session can fix.
-export const OWNER_LOCAL_KEYS = ["dockerHost"];
+// Machine keys that are a decision of the owner: which database host counts as local, and whether tests may
+// put a build on a real phone (and over which app). The installer does not set them and the guard refuses an
+// edit that changes them (the same list is in guard.mjs, which imports nothing).
+export const OWNER_LOCAL_KEYS = ["dockerHost", "iosDevice", "iosDeviceReplaceApp", "androidDevice", "androidDeviceReplaceApp"];
 export function shapeProblem(shape, value) {
   const text = typeof value === "string";
   if (shape === "host") return text && /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$|^[0-9a-fA-F:]+$/.test(value) ? null : "must be a host name or an IP address (no scheme such as ssh://, no user@, no port, no slash)";

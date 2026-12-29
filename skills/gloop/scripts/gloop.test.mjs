@@ -598,6 +598,11 @@ test("set --local writes a machine fact into gloop.local.json: declared keys onl
   r = ship(root, ["set", "--local", "dockerHost=203.0.113.9"], piecesDir);
   assert.equal(r.code, 1);
   assert.match(r.err, /the guard reads this key as policy.*the owner edits gloop\.local\.json by hand/);
+  for (const key of ["iosDevice", "iosDeviceReplaceApp", "androidDevice", "androidDeviceReplaceApp"]) {
+    r = ship(root, ["set", "--local", `${key}=auto`], piecesDir);
+    assert.equal(r.code, 1, key);
+    assert.match(r.err, /this key is the owner's decision \(it lets tests install a build on a real device\).*the owner edits gloop\.local\.json by hand/, key);
+  }
   assert.match(ship(root, ["set", "--local", "apiToken=abc"], piecesDir).err, /no piece declares this key\. Keys of the installed pieces: .*dockerContext/);
   for (const bad of ["boxPort=80", "boxPort=abc", "keyFile=relative/key.json", "allowEndpoints=", "dockerContext=a\nb", "__proto__=x", "--local"]) assert.notEqual(ship(root, ["set", "--local", bad], piecesDir).code, 0, bad);
   assert.equal(ship(root, ["set", "--local"], piecesDir).code, 2);

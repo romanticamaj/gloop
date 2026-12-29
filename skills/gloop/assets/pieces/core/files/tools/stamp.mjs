@@ -11,7 +11,8 @@
 // A stamp for another tree counts only when every path that differs is covered by path rules that select no
 // gate (docs/**, ops/**), so a go-log entry or a doc edit does not void a check.
 // A gate with a `when` probe (it tests on something that may not be attached) is needed only when --need names
-// it: on a machine without that thing it cannot run, and when the thing is there a red run of it writes no stamp.
+// it, or when the stamp says it ran on this tree and was red: on a machine without that thing it cannot run,
+// and a red run of it is not undone by taking the thing away.
 // Exit: 0 covered · 1 not covered · 2 usage error.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +32,7 @@ if (command === "tree") { console.log(tree); process.exit(0); }
 
 const doc = loadGates(root);
 let need;
+let probed = [];   // gates with a `when` probe that the request covers: needed only where a stamp says they were red
 if (args.need) {
   args.need = [...new Set(args.need.flatMap((g) => g.split(",")).map((g) => g.trim()).filter(Boolean))];
   for (const g of args.need) if (!doc.gates[g]) fail(`gate ${g} is not defined in gates.json`);
@@ -40,8 +42,10 @@ if (args.need) {
   // Measured from where this commit left <ref>, as check.mjs --changed --base does.
   const from = changeBase(root, args.planBase, args.ref || "HEAD");
   const changed = git(["diff", "--name-only", "--no-renames", `${from}^{tree}`, tree], { cwd: root }).split("\n").filter(Boolean);
-  need = planGates(doc, changed).gates.map((g) => g.name).filter((g) => !doc.gates[g].when);
-} else need = Object.keys(doc.gates).filter((g) => !doc.gates[g].when);
+  const planned = planGates(doc, changed).gates.map((g) => g.name);
+  need = planned.filter((g) => !doc.gates[g].when);
+  probed = planned.filter((g) => doc.gates[g].when);
+} else { need = Object.keys(doc.gates).filter((g) => !doc.gates[g].when); probed = Object.keys(doc.gates).filter((g) => doc.gates[g].when); }
 
 const dir = join(mainRoot(root), ".gloop", "stamps");
 const read = (file) => { try { return JSON.parse(readFileSync(join(dir, file), "utf8")); } catch { return null; } };
@@ -50,7 +54,8 @@ const read = (file) => { try { return JSON.parse(readFileSync(join(dir, file), "
 const unjudged = (stamp, g) => (doc.gates[g].last === true
   ? need.filter((n) => n !== g && doc.gates[n].last !== true && stamp.gates[n] && stamp.gates[n].ok === true && !((stamp.gates[g].judged || {})[n] === stamp.gates[n].at))
   : []);
-const covers = (stamp) => need.filter((g) => !(stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === true && !unjudged(stamp, g).length));
+const wasRed = (stamp) => probed.filter((g) => stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === false);
+const covers = (stamp) => [...need, ...wasRed(stamp)].filter((g) => !(stamp && stamp.gates && stamp.gates[g] && stamp.gates[g].ok === true && !unjudged(stamp, g).length));
 
 let used = null;
 let missing = need;

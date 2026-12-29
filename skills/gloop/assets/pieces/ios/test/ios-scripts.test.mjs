@@ -409,6 +409,11 @@ test("the seed project has the place for the device build's own bundle id, and a
   const yml = readFileSync(join(HERE, "../files/app/project.yml"), "utf8");
   assert.match(yml, /^ {4}GLOOP_ID_SUFFIX: ""$/m);
   assert.match(yml, /^ {8}PRODUCT_BUNDLE_IDENTIFIER: \{\{BUNDLE_ID\}\}\$\(GLOOP_ID_SUFFIX\)$/m);
-  assert.match(readFileSync(join(HERE, "../files/app/App/Support/Info-Debug.plist"), "utf8"), /NSLocalNetworkUsageDescription/);
+  // The UI test answers the local-network question only when it shows this very sentence.
+  const reason = /<key>NSLocalNetworkUsageDescription<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(join(HERE, "../files/app/App/Support/Info-Debug.plist"), "utf8"));
+  assert.ok(reason, "NSLocalNetworkUsageDescription is in Info-Debug.plist");
+  const support = readFileSync(join(HERE, "../files/app/AppUITests/UITestSupport.swift"), "utf8");
+  assert.ok(support.includes(`private let localNetworkReason = "${reason[1].replace(/&apos;/g, "'")}"`), "UITestSupport.swift holds the same sentence");
+  assert.match(support, /guard ours, buttons\.count == 2 else/);
   assert.doesNotMatch(readFileSync(join(HERE, "../files/app/App/Support/Info-Release.plist"), "utf8"), /NSLocalNetworkUsageDescription|NSAllowsLocalNetworking/);
 });

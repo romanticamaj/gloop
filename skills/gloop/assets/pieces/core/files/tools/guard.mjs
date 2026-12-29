@@ -1361,7 +1361,7 @@ function main() {
   if (hook) clearTickets(root);   // before judging this call: an unspent ticket is only for the call that wrote it
   // What the consent gate depends on. The first group is never written by an agent. The two project files are
   // ordinary configuration except for the keys this hook reads as policy (POLICY): an edit may not change those.
-  const policyFiles = { [join(root, "gloop.config.json")]: ["branches", "guard", "slug", "release.webAutoRelease", "release.closedTracks"], [join(root, "gloop.local.json")]: ["dockerHost"] };
+  const policyFiles = { [join(root, "gloop.config.json")]: ["branches", "guard", "slug", "release.webAutoRelease", "release.closedTracks"], [join(root, "gloop.local.json")]: ["dockerHost", "iosDevice", "iosDeviceReplaceApp", "androidDevice", "androidDeviceReplaceApp"] };
   const fixedFiles = ["guard.mjs", "guarded.json", "go.mjs", "lib.mjs", "verify-go.mjs", "agent-hook.mjs", "engine.lock.json"].map((f) => join(HERE, f)).concat(join(root, ".claude", "settings.json"), join(root, ".claude", "settings.local.json"), join(root, ".codex", "hooks.json"), join(root, ".gemini", "settings.json"));
   const protectedFiles = [...fixedFiles, ...Object.keys(policyFiles)];
   const decisionsFile = join(root, "docs", "decisions.md");
@@ -1408,7 +1408,7 @@ function main() {
       const pick = (doc, key) => JSON.stringify(key.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), doc) ?? null);
       if (!will) stop(`this edit would leave ${fileTarget} unreadable as JSON, and the consent gate reads it.`);
       const changed = policyFiles[policy].filter((k) => pick(was || {}, k) !== pick(will, k));
-      if (changed.length) stop(`this edit changes ${changed.join(", ")} in ${fileTarget}. The consent gate reads ${changed.length > 1 ? "these keys" : "that key"} (which branch is production, which hosts count as local, whether a release may run unasked, which store tracks are closed), so the owner changes ${changed.length > 1 ? "them" : "it"}. Every other key in the file can be edited.`);
+      if (changed.length) stop(`this edit changes ${changed.join(", ")} in ${fileTarget}. The consent gate reads ${changed.length > 1 ? "these keys" : "that key"} (which branch is production, which hosts count as local, whether a release may run unasked, which store tracks are closed, whether tests may install on a real device), so the owner changes ${changed.length > 1 ? "them" : "it"}. Every other key in the file can be edited.`);
     }
     process.exit(0);
   }

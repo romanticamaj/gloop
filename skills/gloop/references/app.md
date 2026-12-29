@@ -134,7 +134,9 @@ attached to this machine. It runs the same UI tests as the simulator and emulato
 - **Off until the owner switches it on, per machine.** A run puts a build on a personal device (and on iOS
   registers things with the Apple team), so nothing happens while `iosDevice` / `androidDevice` is not set
   in `gloop.local.json`. The owner steps `ios-device` and `android-device` say what a run does;
-  `node <skill>/scripts/gloop.mjs set --local iosDevice=auto` switches it on. You do not switch it on yourself.
+  the owner switches it on by writing `"iosDevice": "auto"` into `gloop.local.json` by hand. Those keys and
+  the two `…ReplaceApp` keys are the owner's: `gloop.mjs set --local` refuses them and the guard refuses an
+  edit that changes them.
 - **Then it finds the device itself.** Each gate has a probe (`"when"` in `gates.json`:
   `bash apps/<platform>/scripts/device.sh probe`). Not switched on, no device attached, or a locked one: the
   gate is `absent`, which is not red, not green and not stamped. `stamp.mjs verify` does not ask for it, so

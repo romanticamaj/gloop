@@ -10,7 +10,9 @@ what moved.
   the owner's app; Android reaches the fixtures through `adb reverse`, iOS over the local network. Owner
   steps `ios-device` and `android-device`. Tested against stub tools only: no build was installed on a device.
 - Core 0.1.2: a gate may have a `when` probe (exit 1: what it tests on is not there, the gate is `absent`
-  and not stamped; `stamp.mjs verify` needs such a gate only when it is named).
+  and not stamped; `stamp.mjs verify` needs such a gate only when it is named, or when it ran on that tree
+  and was red). The machine keys that switch real-device tests on are the owner's, like `dockerHost`: the
+  installer does not set them and the guard refuses an edit that changes them.
 - New piece `spec`. Requirements are spec items with ids under `docs/spec/`; the gate `spec` is red while an
   item has no test (an acceptance item names it under `spec`) and is not marked `(later)`. The gate
   `spec-results` runs last in every check, reads what the test runners of that run reported (XCTest, Swift

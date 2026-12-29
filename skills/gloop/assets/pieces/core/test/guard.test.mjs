@@ -388,6 +388,12 @@ test("policy files: the gate's own files are never written, and an edit may not 
   assert.equal(edit("Write", { file_path: target, content: JSON.stringify({ ...JSON.parse(config), worktree: { afterNew: ["npm ci"] }, release: { track: "internal" } }) }).code, 0);
   const local = join(p, "gloop.local.json");
   assert.equal(edit("Write", { file_path: local, content: JSON.stringify({ dockerHost: "db.example.test" }) }).code, 2, "dockerHost exempts a database host");
+  // Whether tests may put a build on a real phone, and over which app, is the owner's too.
+  for (const key of ["iosDevice", "iosDeviceReplaceApp", "androidDevice", "androidDeviceReplaceApp"]) {
+    const r = edit("Write", { file_path: local, content: JSON.stringify({ [key]: key.endsWith("App") ? "true" : "auto" }) });
+    assert.equal(r.code, 2, key);
+    assert.match(r.err, new RegExp(`this edit changes ${key} in `), key);
+  }
   assert.equal(edit("Write", { file_path: local, content: JSON.stringify({ webPort: 20001 }) }).code, 0);
   assert.equal(edit("Write", { file_path: join(p, "README.md"), content: "x" }).code, 0);
   at = p;

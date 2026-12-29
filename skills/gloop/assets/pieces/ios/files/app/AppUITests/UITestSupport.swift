@@ -35,7 +35,12 @@ private let onRealDevice = true
 
 @MainActor private var localNetworkSettled = false
 
-/// Allows the system's local-network question if it is on screen. True when it was there and was answered.
+/// The text of NSLocalNetworkUsageDescription in App/Support/Info-Debug.plist. The system shows it in its
+/// local-network question, which is how the test knows the question is this app's.
+private let localNetworkReason = "Debug builds load test data from the developer's computer on this network."
+
+/// Allows the system's local-network question for this app if it is on screen. True when it was answered.
+/// Any other alert (another app's, a system update, a pairing request) is left for the owner.
 /// Looked for on the first launch with a backend only: the system asks once per install.
 @MainActor
 private func allowLocalNetworkIfAsked() -> Bool {
@@ -43,9 +48,13 @@ private func allowLocalNetworkIfAsked() -> Bool {
     localNetworkSettled = true
     let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
     guard alert.waitForExistence(timeout: 5) else { return false }
-    // Two buttons in the device's language: the first refuses, the second allows.
+    let ours = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", localNetworkReason)).firstMatch.exists
+    // Exactly two buttons, in the device's language: the first refuses, the second allows.
     let buttons = alert.buttons
-    guard buttons.count >= 2 else { return false }
+    guard ours, buttons.count == 2 else {
+        XCTFail("a system alert is in front of the app and it is not this app's local-network question: \"\(alert.label)\". Answer it on the device, then run the tests again.")
+        return false
+    }
     buttons.element(boundBy: 1).tap()
     return true
 }

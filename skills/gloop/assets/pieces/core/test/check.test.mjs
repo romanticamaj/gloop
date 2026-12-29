@@ -2,7 +2,7 @@
 // Scope: check.mjs with watch.sh and with-locks.sh in temp git repos; short stall times; no devices, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { LOCKS, commitAll, count, git, node, project, put, readJson, setGates } from "./helpers.mjs";
 
@@ -288,6 +288,24 @@ test("a gate with a `when` probe: not there is absent (not red, not stamped, not
   out = JSON.parse(r.out);
   assert.equal(out.results.phone.status, "green");
   assert.equal(node(root, "stamp.mjs", ["verify", "--need", "phone"]).code, 0);
+  // Red with the phone there is remembered for the tree: an earlier stamp of the same tree, and taking the
+  // phone away, do not make it go away. A green run of the gate does.
+  const gates = (cmd) => ({ unit: { cmd: "echo unit ran" }, phone: { cmd, when: "test -f .gloop/attached || { echo no phone is attached; exit 1; }", level: "device" } });
+  setGates(root, gates("test -f .gloop/fixed"));
+  rmSync(join(root, ".gloop/attached"));
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
+  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0, "no phone: nothing is asked of it");
+  put(root, ".gloop/attached", "");
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 1);
+  r = node(root, "stamp.mjs", ["verify"]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /missing: phone/);
+  rmSync(join(root, ".gloop/attached"));
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 0, "absent again: the run itself is not red");
+  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 1, "but the red run on this tree still stands");
+  put(root, ".gloop/attached", ""); put(root, ".gloop/fixed", "");
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
+  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
   setGates(root, { unit: { cmd: "echo unit ran" }, phone: { cmd: "exit 1", when: "true", level: "device" } });
   assert.equal(node(root, "check.mjs", ["--all"]).code, 1);
   // A probe that fails in another way is not an answer.

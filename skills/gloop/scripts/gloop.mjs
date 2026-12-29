@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CORE_READ_ONLY, LOCAL_SHAPES, SLUG_RE, shapeProblem, toolCheckArgv, verifyArgv } from "../assets/pieces/core/files/tools/lib.mjs";
+import { CORE_READ_ONLY, LOCAL_SHAPES, OWNER_LOCAL_KEYS, SLUG_RE, shapeProblem, toolCheckArgv, verifyArgv } from "../assets/pieces/core/files/tools/lib.mjs";
 
 const SKILL = dirname(dirname(fileURLToPath(import.meta.url)));
 const PIECES = process.env.GLOOP_PIECES_DIR || join(SKILL, "assets", "pieces");
@@ -613,7 +613,7 @@ function add(argv) {
 // into files and changeable this way; a key no template uses is simply written.
 // Machine facts (a Docker context, a credential's location, a port) go into the untracked gloop.local.json.
 // Only keys a piece declares, in the shape it declares; names are printed, values never.
-const LOCAL_POLICY = ["dockerHost"];
+const LOCAL_POLICY = OWNER_LOCAL_KEYS;
 function setLocal(argv) {
   if (!argv.length || argv.some((a) => a.startsWith("-") || a.indexOf("=") < 1)) die(`set --local takes one or more key=value\n${USAGE}`, 2);
   const root = process.cwd();
@@ -636,7 +636,7 @@ function setLocal(argv) {
   for (const assignment of argv) {
     const key = assignment.slice(0, assignment.indexOf("="));
     const raw = assignment.slice(assignment.indexOf("=") + 1);
-    if (LOCAL_POLICY.includes(key)) die(`set --local ${key}: the guard reads this key as policy (a database at this address counts as local), so the installer does not set it: the owner edits gloop.local.json by hand.`);
+    if (LOCAL_POLICY.includes(key)) die(`set --local ${key}: ${key === "dockerHost" ? "the guard reads this key as policy (a database at this address counts as local)" : "this key is the owner's decision (it lets tests install a build on a real device)"}, so the installer does not set it: the owner edits gloop.local.json by hand.`);
     const spec = Object.hasOwn(declared, key) ? declared[key] : null;
     if (!spec) die(`set --local ${key.slice(0, 40)}: no piece declares this key. Keys of the installed pieces: ${Object.keys(declared).filter((k) => declared[k].installed).sort().join(", ") || "(none)"}. \`list\` shows every piece; \`node tools/gloop/doctor.mjs\` names the keys that are missing.`);
     if (/[\x00-\x1f\x7f]/.test(raw) || raw.length > 500) die(`set --local ${key}: the value contains a control character or is longer than 500 characters`, 2);
