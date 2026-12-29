@@ -55,6 +55,11 @@ for (const skill of SKILLS) {
     assert.match(skill, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     assert.ok(skill.length <= 64);
     assert.ok(description && description[1].length <= 1024, `description is ${description ? description[1].length : 0} characters; the limit is 1024`);
+    // The description is a plain YAML scalar on one line. Lenient readers take anything; a strict one (the skills
+    // CLI) drops the whole skill when the text holds what YAML reads as syntax.
+    assert.ok(!/: |:$/.test(description[1]), `${skill}: the description has a colon followed by a space, which strict YAML reads as a nested mapping`);
+    assert.ok(!/ #/.test(description[1]), `${skill}: the description has " #", which YAML reads as the start of a comment`);
+    assert.ok(!/^[\[\]{}>|*&!%@`'"#,?:-]/.test(description[1]), `${skill}: the description starts with a character YAML reads as syntax`);
     assert.ok(body.split("\n").length <= 201, `${body.split("\n").length - 1} lines; the limit is 200, detail goes in references/`);
     for (const ref of new Set(body.match(/references\/[a-z0-9-]+\.md/g) || [])) assert.ok(existsSync(join(ROOT, "skills", skill, ref)), `${ref} is named but missing`);
   });
