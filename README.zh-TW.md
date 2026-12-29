@@ -99,8 +99,8 @@ skill 裝的是**零件**：`tools/gloop/` 底下的腳本、一張把「改了�
 |---|---|---|
 | `core` | 第一天 | 檢查執行器、通過記錄、逾時監看、鎖、同意閘門、防護 hook、機器檢查、worktree、`AGENTS.md` |
 | `features` | 第一天 | 功能單、從 git 推導的狀態、執行記錄、自動產生的交接摘要 |
-| `ios` | 產品有 iOS App | SwiftUI + XcodeGen 骨架、專案自己的模擬器、單元與 UI 測試（零個測試視為失敗） |
-| `android` | 產品有 Android App | Compose 骨架、固定連接埠的專案模擬器、單元與 UI 測試 |
+| `ios` | 產品有 iOS App | SwiftUI + XcodeGen 骨架、專案自己的模擬器、單元與 UI 測試（零個測試視為失敗）；你開啟後，接著實體 iPhone／iPad 時同一套 UI 測試也在實機上跑 |
+| `android` | 產品有 Android App | Compose 骨架、固定連接埠的專案模擬器、單元與 UI 測試；你開啟後，接著實體 Android 裝置時同一套 UI 測試也在實機上跑 |
 | `web` | 產品有網站 | Next.js 骨架，附版本指紋、正式建置的瀏覽器檢查、上線後檢查 |
 | `backend` | 產品有後端 | Supabase 目錄結構、migration 規則、一支拆成接線與可測邏輯的函式 |
 | `fixture` | 前端要連後端 | 本機的後端替身，可以模擬錯誤，給 UI 測試用 |

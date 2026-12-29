@@ -266,3 +266,38 @@ test("unknown flags, stray arguments and a broken gates.json exit 2", () => {
   setGates(root, { a: { cmd: "npm test | tail -5" } });
   assert.match(node(root, "check.mjs", ["--all"]).err, /hides the exit code/);
 });
+
+test("a gate with a `when` probe: not there is absent (not red, not stamped, not needed by default), there runs the gate, a broken probe is red", () => {
+  const root = project();
+  setGates(root, { unit: { cmd: "echo unit ran" }, phone: { cmd: "echo on the phone > .gloop/phone-ran", when: "test -f .gloop/attached || { echo no phone is attached; exit 1; }", level: "device" } });
+  let r = node(root, "check.mjs", ["--all", "--json"]);
+  assert.equal(r.code, 0, r.all);
+  let out = JSON.parse(r.out);
+  assert.equal(out.results.phone.status, "absent");
+  assert.match(out.results.phone.note, /^no phone is attached; not stamped$/);
+  assert.match(r.err, /– phone: ABSENT · no phone is attached; not stamped/);
+  assert.ok(!existsSync(join(root, ".gloop/phone-ran")), "the gate's command did not run");
+  assert.deepEqual(Object.keys(readJson(root, `.gloop/stamps/${out.tree}.json`).gates), ["unit"]);
+  assert.equal(readJson(root, ".gloop/logs/run.json").gates.phone.status, "absent", "a gate that judges the run sees that it did not run");
+  // Landing and release do not wait for a phone; asking for it by name does.
+  assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0);
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "phone"]).code, 1);
+  // It is there: the gate runs like any other, and a red run of it is red.
+  put(root, ".gloop/attached", "");
+  r = node(root, "check.mjs", ["--all", "--json"]);
+  out = JSON.parse(r.out);
+  assert.equal(out.results.phone.status, "green");
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "phone"]).code, 0);
+  setGates(root, { unit: { cmd: "echo unit ran" }, phone: { cmd: "exit 1", when: "true", level: "device" } });
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 1);
+  // A probe that fails in another way is not an answer.
+  setGates(root, { unit: { cmd: "echo unit ran" }, phone: { cmd: "true", when: "echo adb is missing; exit 127", level: "device" } });
+  r = node(root, "check.mjs", ["--all", "--json"]);
+  assert.equal(r.code, 1);
+  assert.match(JSON.parse(r.out).results.phone.note, /its probe \(echo adb is missing; exit 127\) exited 127: adb is missing/);
+  // gates.json: the probe is a command, and a last gate has none.
+  setGates(root, { unit: { cmd: "true", when: "" } });
+  assert.match(node(root, "check.mjs", ["--plan"]).err, /gate unit: when must be a command/);
+  setGates(root, { unit: { cmd: "true", when: "true", last: true } });
+  assert.match(node(root, "check.mjs", ["--plan"]).err, /gate unit: a last gate has no when/);
+});

@@ -1,4 +1,4 @@
-# gloop-engine ios@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine ios@0.2.0 — do not edit here; fix it in the gloop skill
 # The project's own simulators. Never the Xcode default devices: other sessions on the same Mac boot them,
 # change their appearance and take the foreground, which makes UI tests fail at random.
 #
@@ -75,7 +75,7 @@ case "${action}" in
   launch)
     # Looking at the app by hand: the debug build that the last UI run installed, with the hooks the tests use.
     [ -n "${udid}" ] && [ "${state}" = "Booted" ] || sy_die "simulator \"${name}\" is not booted; run: sim.sh ${device}"
-    bundle="$(sed -n 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "${SY_IOS_DIR}/project.yml" | grep -v '\.uitests$' | head -1)"
+    bundle="$(sy_bundle)"
     [ -n "${bundle}" ] || sy_die "PRODUCT_BUNDLE_IDENTIFIER not found in apps/ios/project.yml"
     xcrun simctl launch --terminate-running-process "${udid}" "${bundle}" "$@" >/dev/null || sy_die "could not start ${bundle} on \"${name}\" (is the debug build installed? run the UI gate once)"
     echo "launched ${bundle} on ${udid}" ;;

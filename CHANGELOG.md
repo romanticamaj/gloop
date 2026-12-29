@@ -3,6 +3,14 @@
 Each piece also has its own version in its `piece.json`; `gloop.mjs upgrade` uses those to tell a project
 what moved.
 
+- Real devices. `ios` 0.2.0 and `android` 0.2.0 add the gates `ios-ui-device` and `android-ui-device`: the
+  UI tests on the real phone or tablet attached to this machine. It is off until the owner switches it on for the machine
+  (`iosDevice` / `androidDevice` in `gloop.local.json`); then `scripts/device.sh` finds the device, and with
+  none attached (or a locked one) the gate is absent, not red. The test build has its own id (`<id>.dev`) beside
+  the owner's app; Android reaches the fixtures through `adb reverse`, iOS over the local network. Owner
+  steps `ios-device` and `android-device`. Tested against stub tools only: no build was installed on a device.
+- Core 0.1.2: a gate may have a `when` probe (exit 1: what it tests on is not there, the gate is `absent`
+  and not stamped; `stamp.mjs verify` needs such a gate only when it is named).
 - New piece `spec`. Requirements are spec items with ids under `docs/spec/`; the gate `spec` is red while an
   item has no test (an acceptance item names it under `spec`) and is not marked `(later)`. The gate
   `spec-results` runs last in every check, reads what the test runners of that run reported (XCTest, Swift

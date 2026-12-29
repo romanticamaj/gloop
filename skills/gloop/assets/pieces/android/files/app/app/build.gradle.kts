@@ -22,6 +22,9 @@ android {
             // in: UI tests pass the fixture server's address; to look at real data on a device build with
             //   ./gradlew -PdataBase=https://api.example.com :app:assembleDebug
             buildConfigField("boolean", "ALLOW_OVERRIDES", "true")
+            // A build for a real device (scripts/ui-test.sh device passes -PgloopIdSuffix=.dev) is an app of its
+            // own beside the one the owner uses. Empty everywhere else.
+            (project.findProperty("gloopIdSuffix") as String?)?.takeIf { it.isNotEmpty() }?.let { applicationIdSuffix = it }
             buildConfigField("String", "DATA_BASE", "\"${(project.findProperty("dataBase") as String?) ?: ""}\"")
         }
         release {

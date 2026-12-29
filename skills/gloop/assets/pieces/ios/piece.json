@@ -1,6 +1,6 @@
 {
   "name": "ios",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "summary": "Native iOS app skeleton (XcodeGen + SwiftUI) with the project's own simulators, launch-argument test hooks, an accessibility-id scheme, and unit and UI test runners that fail on zero tests.",
   "trigger": "the product has an iOS app",
   "requires": [
@@ -53,6 +53,18 @@
         "platform": "macos",
         "stallSec": 900,
         "maxSec": 5400
+      },
+      "ios-ui-device": {
+        "cmd": "bash apps/ios/scripts/ui-test.sh device",
+        "when": "bash apps/ios/scripts/device.sh probe",
+        "level": "device",
+        "locks": [
+          "ios-device",
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 900,
+        "maxSec": 5400
       }
     },
     "paths": [
@@ -61,14 +73,16 @@
         "gates": [
           "ios-unit",
           "ios-ui-phone",
-          "ios-ui-tablet"
+          "ios-ui-tablet",
+          "ios-ui-device"
         ]
       },
       {
         "match": "fixtures/**",
         "gates": [
           "ios-ui-phone",
-          "ios-ui-tablet"
+          "ios-ui-tablet",
+          "ios-ui-device"
         ]
       }
     ]
@@ -85,6 +99,26 @@
         "optional": true,
         "why": "the 10-character Apple team id; needed for a build that leaves the simulator",
         "step": "ios-team-id"
+      },
+      {
+        "key": "iosDevice",
+        "shape": "string",
+        "optional": true,
+        "why": "switches UI tests on a real iPhone or iPad on for this machine (gate ios-ui-device): `auto` for the one attached device, or a UDID or exact name (`bash apps/ios/scripts/device.sh list`). Not set or `off`: real devices are left alone",
+        "step": "ios-device"
+      },
+      {
+        "key": "iosDeviceHost",
+        "shape": "string",
+        "optional": true,
+        "why": "this Mac's address on the network it shares with the device, when the script cannot tell it (the device loads test data from the fixture server there)"
+      },
+      {
+        "key": "iosDeviceReplaceApp",
+        "shape": "string",
+        "optional": true,
+        "why": "`true` lets the device test build use the app's own bundle id: it replaces the app on the device and the tests reset its data. The owner's decision",
+        "step": "ios-device"
       }
     ],
     "allocate": {
@@ -122,6 +156,14 @@
       "text": "Enrol in the Apple Developer Program if you have not, then put the 10-character team id into gloop.local.json as `appleTeamId` (untracked; an account fact never goes into a tracked file). To run a debug build on your own phone from Xcode, choose the team in Xcode's Signing pane on your machine; do not commit that change.",
       "why": "Simulator builds work without it; a build for a real device or for TestFlight does not.",
       "leadTime": "enrolment takes from a day to two weeks",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "ios-device",
+      "text": "Optional, for UI tests on a real iPhone or iPad (gate ios-ui-device; while it is off or no device is attached the gate is absent, not red). Once: connect the device and trust this Mac on it; turn on Developer Mode (Settings > Privacy & Security > Developer Mode, the device restarts); sign in to an Apple ID of your team in Xcode > Settings > Accounts; do the steps ios-bundle-id and ios-team-id. The first run registers the test build's bundle id (<bundle id>.dev) and the device with your Apple team (a team has a limited number of device slots a year), installs that test build and a test runner app on the device, and the device asks once whether the app may use the local network (the test answers it). Each run needs the device unlocked and on the same network as this Mac. Check what is attached: `bash apps/ios/scripts/device.sh list`. Remove the two test apps again: `bash apps/ios/scripts/device.sh clean`. It is off until you switch it on for this machine: `node <skill>/scripts/gloop.mjs set --local iosDevice=auto` (or a device name); `iosDevice=off` switches it off again.",
+      "why": "A real device shows what a simulator does not: real performance, the real keyboard and safe areas, signing. It also puts a build on a personal device and uses a slot of the team's device list, which is the owner's to allow.",
+      "leadTime": "minutes, after the Apple Developer enrolment",
       "irreversible": false,
       "verify": null
     }

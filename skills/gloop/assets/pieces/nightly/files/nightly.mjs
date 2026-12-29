@@ -381,7 +381,7 @@ project: ${c.main}
   let results = {};
   try { results = JSON.parse(stdout.slice(stdout.indexOf("{"))).results || {}; } catch { /* no JSON: the lock was busy or check did not start */ }
   const sha = commit.slice(0, 8);
-  const red = Object.entries(results).filter(([, r]) => !["green", "skipped"].includes(r.status)).map(([n]) => n);
+  const red = Object.entries(results).filter(([, r]) => !["green", "skipped", "absent"].includes(r.status)).map(([n]) => n);
   const verdict = code === 75 ? `skipped: busy (machine-nightly was held for ${Math.round(wait / 60)} minutes)`
     : code === 0 ? "green: every gate" : `RED: ${red.join(", ") || `check exited ${code}`}`;
   writeFileSync(join(c.out, `${date}.md`), report({ date, commit, subject, branch: `${c.n.remote}/${c.branch}`, started: time, ended: stamp().time, verdict, results, log: logFile }));

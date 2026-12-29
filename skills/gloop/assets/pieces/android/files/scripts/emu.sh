@@ -1,4 +1,4 @@
-# gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 # The project's own Android emulators, each on its own fixed console port. Never the default serial that the
 # first emulator on a machine gets: other sessions use it, take the foreground and change settings.
 #

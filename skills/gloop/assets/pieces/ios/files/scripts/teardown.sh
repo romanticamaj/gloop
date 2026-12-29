@@ -1,4 +1,4 @@
-# gloop-engine ios@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine ios@0.2.0 — do not edit here; fix it in the gloop skill
 # Removes what this project put on the machine for iOS, and nothing else.
 #   bash apps/ios/scripts/teardown.sh devices   delete this project's two simulators (names from gloop.local.json)
 #   bash apps/ios/scripts/teardown.sh build     delete the project's shared DerivedData, the generated .xcodeproj and

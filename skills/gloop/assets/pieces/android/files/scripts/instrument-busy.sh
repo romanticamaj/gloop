@@ -1,4 +1,4 @@
-# gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 # Is an instrumented test run in progress on this emulator? Exit 0 = busy, exit 1 = free.
 #   bash apps/android/scripts/instrument-busy.sh "$(bash apps/android/scripts/emu.sh serial phone)"
 # Counts only processes whose executable is adb and whose command is `adb [-s <serial>] shell am instrument`.

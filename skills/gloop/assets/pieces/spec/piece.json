@@ -1,6 +1,6 @@
 {
   "name": "spec",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "summary": "A written spec whose every item is proven by a named test, a last gate that requires those tests to have actually run and passed, and a learnings log that every fix adds to: what kind of mistake it was and which test, gate or rule now stops that kind.",
   "trigger": "the project has a written spec, or a bug came back that a test should have caught",
   "requires": ["core", "features"],
@@ -26,7 +26,8 @@
         "ios-unit": [".gloop/logs/ios-unit-*.log"],
         "android-unit": ["apps/android/domain/build/test-results", "apps/android/app/build/test-results"],
         "android-ui-phone": [".gloop/logs/android-ui-phone.instrument.log"],
-        "android-ui-tablet": [".gloop/logs/android-ui-tablet.instrument.log"]
+        "android-ui-tablet": [".gloop/logs/android-ui-tablet.instrument.log"],
+        "android-ui-device": [".gloop/logs/android-ui-device.instrument.log"]
       }
     }
   },

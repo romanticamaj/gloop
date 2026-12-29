@@ -1,4 +1,4 @@
-# gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 # Shared helpers for the Android scripts. Source it: . "$(dirname "$0")/lib.sh"
 # Runs on macOS bash 3.2 and Linux. Always write ${var}.
 
@@ -76,4 +76,11 @@ sy_disk_check() {
   if [ -n "${free}" ] && [ "${free}" -lt "${floor}" ]; then
     sy_die "only ${free} GB free on the disk, below the floor of ${floor} GB (GLOOP_MIN_FREE_GB). Free space first."
   fi
+}
+
+# What a build for a real device adds to the application id, so the test build is an app of its own beside the
+# one the owner uses: it does not replace that app, and the tests' reset does not wipe its data. Empty only
+# when the owner chose that (androidDeviceReplaceApp is true in gloop.local.json).
+sy_device_suffix() {
+  if [ "$(sy_local androidDeviceReplaceApp)" = "true" ]; then echo ""; else echo ".dev"; fi
 }

@@ -86,7 +86,17 @@ export async function startFixtureServer({ port, host = "127.0.0.1", root = join
   const scenarioDir = (name) => join(root, "_scenarios", name);
   const scenarioOk = (name) => /^[\w-]+$/.test(name) && existsSync(scenarioDir(name));
 
-  const server = createServer(async (req, res) => {
+  // A request that cannot be read (a broken URL, a client that hangs up) gets an answer, never an exception
+  // that takes the server down for the rest of the run.
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      if (log) console.log(`${req.method} ${req.url} -> error ${e && e.message}`);
+      try { if (!res.headersSent) res.writeHead(400, { "content-type": "application/json" }); res.end('{"error":"bad request"}'); } catch { /* the client is gone */ }
+    });
+  });
+  const known = (code) => typeof code === "string" && Object.hasOwn(settings.faults, code);
+  const local = (address) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address || "");
+  async function handle(req, res) {
     const url = new URL(req.url, "http://fixture");
     const send = (status, body, headers = {}) => {
       const bytes = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
@@ -101,13 +111,17 @@ export async function startFixtureServer({ port, host = "127.0.0.1", root = join
     const body = Buffer.concat(chunks).toString("utf8");
 
     if (url.pathname.startsWith("/__fixture/")) {
+      // The control paths change what every later request gets and name a folder of this machine. When the
+      // server listens beyond loopback (a real device loads its test data over the network), they still
+      // answer this machine only.
+      if (!local(req.socket.remoteAddress)) return send(403, { error: "control paths answer the machine the server runs on only" });
       const q = url.searchParams;
       switch (url.pathname.slice("/__fixture/".length)) {
         case "health":
           return send(200, { ok: true, root, pid: process.pid, port: server.address().port, scenario: state.scenario, fault: state.fault });
         case "fault": {
           const code = q.get("code");
-          if (code && !settings.faults[code]) return send(400, { error: "unknown fault", known: Object.keys(settings.faults) });
+          if (code && !known(code)) return send(400, { error: "unknown fault", known: Object.keys(settings.faults) });
           const count = Number(q.get("count") || 1);
           if (!Number.isInteger(count) || count < 1) return send(400, { error: "count must be a positive integer" });
           state.fault = code ? { code, count } : { code: null, count: 0 };
@@ -138,7 +152,7 @@ export async function startFixtureServer({ port, host = "127.0.0.1", root = join
 
     const exempt = settings.faultExempt.includes(url.pathname);
     const headerFault = req.headers["x-fixture-fault"];
-    if (headerFault) return settings.faults[headerFault] ? fault(headerFault) : send(400, { error: "unknown fault" });
+    if (headerFault) return known(headerFault) ? fault(headerFault) : send(400, { error: "unknown fault" });
     if (state.fault.code && !exempt) {
       const code = state.fault.code;
       if (--state.fault.count <= 0) state.fault = { code: null, count: 0 };
@@ -153,7 +167,7 @@ export async function startFixtureServer({ port, host = "127.0.0.1", root = join
     // The path exists for another method: say so in the backend's words.
     const other = ["GET", "POST", "PUT", "PATCH", "DELETE"].some((m) => m !== req.method && resolveFile(root, url.pathname, m));
     return fault(other ? settings.methodNotAllowed : settings.notFound);
-  });
+  }
 
   await new Promise((ok, fail) => { server.once("error", fail); server.listen(port, host, ok); });
   const close = () => new Promise((done) => { server.close(() => done()); server.closeAllConnections(); });

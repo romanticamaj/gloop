@@ -1,4 +1,4 @@
-# gloop-engine ios@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine ios@0.2.0 — do not edit here; fix it in the gloop skill
 # Unit tests of the pure Swift packages, on the Mac, no simulator.
 #   bash apps/ios/scripts/unit.sh
 # Runs `swift test` for every package under apps/ios/Packages. Red when a package fails, and red when a

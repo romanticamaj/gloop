@@ -22,7 +22,7 @@
 // Exit: 0 ok · 1 a rule is broken · 2 usage error.
 // Prevents: a spec paragraph nobody built a test for; a test that exists and never runs; the same kind of bug
 // coming back because only the one instance was fixed.
-import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -453,7 +453,8 @@ export function checkResults(root, d, state, seen) {
   const doc = core.loadGates(root);
   const ran = Object.keys(seen.gates);
   const reporting = ran.filter((g) => seen.gates[g].records.length > 0);
-  const others = Object.keys(doc.gates).filter((g) => g !== seen.me && !doc.gates[g].last);
+  // A gate with a `when` probe that did not run (no phone attached) could not have run anything this time.
+  const others = Object.keys(doc.gates).filter((g) => g !== seen.me && !doc.gates[g].last && (!doc.gates[g].when || ran.includes(g)));
   const full = others.every((g) => ran.includes(g) || (doc.gates[g].platform === "macos" && process.platform !== "darwin"));
   const needs = state.tests.filter((t) => t.exists && !t.manual).map((t) => ({ ...t }));
   for (const v of state.vectors) for (const reader of v.readers) {
@@ -531,14 +532,23 @@ async function main(argv) {
     const entry = renderEntry({ date, title: oneLine(args.title), symptom: oneLine(args.symptom), cause: oneLine(args.cause), cls: oneLine(args.class), guards, spec });
     let file;
     try { file = learningsTarget(root, cfg.learnings); } catch (e) { core.fail(e.message); }
-    const old = existsSync(file) ? readFileSync(file, "utf8") : "# Learnings\n";
-    // Newest first: the entry goes above the first existing one, below whatever introduces the file.
-    const at = firstEntryAt(old);
-    const next = at < 0 ? `${old.replace(/\s*$/, "\n")}\n${entry}` : `${old.slice(0, at)}${entry}\n${old.slice(at)}`;
-    // O_NOFOLLOW: a link put there between the check above and this write is not followed.
+    // Open first, then judge what was opened and read and write through that one descriptor, so a link or
+    // another file put at the path between the check above and here is not what gets written.
     mkdirSync(dirname(file), { recursive: true });
-    const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
-    try { writeSync(fd, next); } finally { closeSync(fd); }
+    const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o644);
+    try {
+      const st = fstatSync(fd);
+      const same = (x, y) => x && y && x.dev === y.dev && x.ino === y.ino;
+      const info = (path) => { try { return lstatSync(path); } catch { return null; } };
+      const inDocs = (() => { try { const docs = realpathSync(join(root, "docs")); const dir = realpathSync(dirname(file)); return dir === docs || dir.startsWith(docs + sep); } catch { return false; } })();
+      if (!st.isFile() || st.nlink !== 1 || same(st, info(join(root, "docs", "decisions.md"))) || !same(st, info(file)) || !inDocs) core.fail(`${cfg.learnings} is not a plain file of its own inside docs/ (a link, a second name of another file, or it changed while this ran); nothing was written.`);
+      const old = st.size ? readFileSync(fd, "utf8") : "# Learnings\n";
+      // Newest first: the entry goes above the first existing one, below whatever introduces the file.
+      const at = firstEntryAt(old);
+      const next = at < 0 ? `${old.replace(/\s*$/, "\n")}\n${entry}` : `${old.slice(0, at)}${entry}\n${old.slice(at)}`;
+      ftruncateSync(fd, 0);
+      writeSync(fd, next, 0);
+    } finally { closeSync(fd); }
     console.log(`added to ${cfg.learnings}:\n${entry}`);
     return 0;
   }

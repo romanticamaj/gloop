@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
@@ -170,4 +170,38 @@ test("start is idempotent, refuses another checkout's port, and stop only stops 
     assert.match(run("stop", "--root", root).stdout, /stopped|not running/);
   }
   assert.equal(run("status", "--root", root).status, 1);
+});
+
+test("a request the server cannot read gets an answer and the server stays up: a fault named like an object's own machinery, a URL that is none", async () => {
+  await withServer(async (base) => {
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      assert.equal((await json(`${base}/v1/hello`, { headers: { "x-fixture-fault": name } })).status, 400, name);
+      assert.equal((await json(`${base}/__fixture/fault?code=${name}`)).status, 400, name);
+    }
+    const port = Number(new URL(base).port);
+    const answer = await new Promise((done) => {
+      const socket = connect(port, "127.0.0.1", () => socket.write("GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"));
+      let text = "";
+      socket.on("data", (d) => { text += d; }).on("close", () => done(text)).on("error", () => done(text));
+    });
+    assert.match(answer, /^HTTP\/1\.1 400 /);
+    assert.equal((await json(`${base}/v1/hello`)).status, 200, "still serving");
+  });
+});
+
+test("listening beyond loopback (a real device loads test data over the network): files are served there, the control paths answer this machine only", async (t) => {
+  const mine = Object.values(networkInterfaces()).flat().find((a) => a && a.family === "IPv4" && !a.internal);
+  if (!mine) return t.skip("this machine has no network address besides loopback");
+  await withServer(async (base) => {
+    const port = new URL(base).port;
+    const outside = `http://${mine.address}:${port}`;
+    assert.equal((await json(`${outside}/v1/hello`)).status, 200);
+    for (const path of ["health", "fault?code=teapot", "scenario?name=maintenance", "requests", "reset"]) {
+      const r = await json(`${outside}/__fixture/${path}`);
+      assert.equal(r.status, 403, path);
+      assert.ok(!JSON.stringify(r.body).includes("fixtures"), "no folder of this machine is named to another one");
+    }
+    assert.equal((await json(`${base}/__fixture/health`)).body.fault.code, null, "nothing was changed from outside");
+    assert.equal((await json(`${base}/__fixture/health`)).status, 200);
+  }, { host: "0.0.0.0" });
 });

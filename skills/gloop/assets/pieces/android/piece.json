@@ -1,6 +1,6 @@
 {
   "name": "android",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "summary": "Native Android app skeleton (Gradle Kotlin DSL + Compose, :app and pure-Kotlin :domain) with the project's own emulators on fixed ports, debug-only overrides, and test runners that build APKs, install with adb -s and run am instrument.",
   "trigger": "the product has an Android app",
   "requires": [
@@ -52,6 +52,18 @@
         "platform": "macos",
         "stallSec": 600,
         "maxSec": 5400
+      },
+      "android-ui-device": {
+        "cmd": "bash apps/android/scripts/ui-test.sh device",
+        "when": "bash apps/android/scripts/device.sh probe",
+        "level": "device",
+        "locks": [
+          "android-device",
+          "machine-heavy-build"
+        ],
+        "platform": "macos",
+        "stallSec": 600,
+        "maxSec": 5400
       }
     },
     "paths": [
@@ -60,14 +72,16 @@
         "gates": [
           "android-unit",
           "android-ui-phone",
-          "android-ui-tablet"
+          "android-ui-tablet",
+          "android-ui-device"
         ]
       },
       {
         "match": "fixtures/**",
         "gates": [
           "android-ui-phone",
-          "android-ui-tablet"
+          "android-ui-tablet",
+          "android-ui-device"
         ]
       }
     ]
@@ -77,7 +91,22 @@
     "argPrefix": "{{APP_SLUG}}"
   },
   "local": {
-    "keys": [],
+    "keys": [
+      {
+        "key": "androidDevice",
+        "shape": "string",
+        "optional": true,
+        "why": "switches UI tests on a real Android device on for this machine (gate android-ui-device): `auto` for the one attached device, or a serial (`bash apps/android/scripts/device.sh list`). Not set or `off`: real devices are left alone",
+        "step": "android-device"
+      },
+      {
+        "key": "androidDeviceReplaceApp",
+        "shape": "string",
+        "optional": true,
+        "why": "`true` lets the device test build use the app's own application id: it installs over the app on the device and the tests reset its data. The owner's decision",
+        "step": "android-device"
+      }
+    ],
     "allocate": {
       "androidAvdPhone": {
         "type": "avd",
@@ -130,6 +159,14 @@
       "text": "In Android Studio's SDK Manager install a google_apis system image for this machine's CPU, a platform matching compileSdk in apps/android/gradle/libs.versions.toml, and a JDK 17 or newer. Already done when `bash apps/android/scripts/emu.sh image` prints `system image installed: …` (it only reads the SDK directory; it creates and starts nothing); mark the step done then.",
       "why": "The emulator script creates the project's AVDs from an installed image and never downloads one.",
       "leadTime": "minutes (a few GB of download)",
+      "irreversible": false,
+      "verify": null
+    },
+    {
+      "id": "android-device",
+      "text": "Optional, for UI tests on a real Android phone or tablet (gate android-ui-device; while it is off or no device is attached the gate is absent, not red). Once: on the device turn on Developer options and USB debugging (some makers also need \"Install via USB\"), connect it, and accept the debugging prompt for this computer. Each run installs a test build with its own application id (<application id>.dev) and its test APK beside your own app, never over it, and needs the device unlocked and awake. Nothing is uninstalled by a run. Check what is attached: `bash apps/android/scripts/device.sh list`. Remove the two test packages again: `bash apps/android/scripts/device.sh clean`. It is off until you switch it on for this machine: `node <skill>/scripts/gloop.mjs set --local androidDevice=auto` (or a serial); `androidDevice=off` switches it off again.",
+      "why": "A real device shows what an emulator does not: real performance, the maker's own system, real input. It also puts a build on a personal device, which is the owner's to allow.",
+      "leadTime": "minutes",
       "irreversible": false,
       "verify": null
     }

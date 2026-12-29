@@ -1,4 +1,4 @@
-// gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+// gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 // Reads the output of `adb shell am instrument -w -r` and decides the result. `am instrument` exits 0 when
 // tests fail and when the app process crashes, so its exit code says nothing.
 //   node apps/android/scripts/am-result.mjs <log> [--min <n>] [--label <text>] [--json]

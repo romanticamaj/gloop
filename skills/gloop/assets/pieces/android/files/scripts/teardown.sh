@@ -1,4 +1,4 @@
-# gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 # Removes what this project put on the machine for Android, and nothing else.
 #   bash apps/android/scripts/teardown.sh devices   stop and delete this project's two AVDs (names from gloop.local.json)
 #   bash apps/android/scripts/teardown.sh build     delete build output inside apps/android (build/, .gradle/, .kotlin/)

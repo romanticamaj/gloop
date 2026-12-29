@@ -10,6 +10,8 @@
 //   node tools/gloop/stamp.mjs tree [--ref <rev>]           print the tree hash
 // A stamp for another tree counts only when every path that differs is covered by path rules that select no
 // gate (docs/**, ops/**), so a go-log entry or a doc edit does not void a check.
+// A gate with a `when` probe (it tests on something that may not be attached) is needed only when --need names
+// it: on a machine without that thing it cannot run, and when the thing is there a red run of it writes no stamp.
 // Exit: 0 covered · 1 not covered · 2 usage error.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,8 +40,8 @@ if (args.need) {
   // Measured from where this commit left <ref>, as check.mjs --changed --base does.
   const from = changeBase(root, args.planBase, args.ref || "HEAD");
   const changed = git(["diff", "--name-only", "--no-renames", `${from}^{tree}`, tree], { cwd: root }).split("\n").filter(Boolean);
-  need = planGates(doc, changed).gates.map((g) => g.name);
-} else need = Object.keys(doc.gates);
+  need = planGates(doc, changed).gates.map((g) => g.name).filter((g) => !doc.gates[g].when);
+} else need = Object.keys(doc.gates).filter((g) => !doc.gates[g].when);
 
 const dir = join(mainRoot(root), ".gloop", "stamps");
 const read = (file) => { try { return JSON.parse(readFileSync(join(dir, file), "utf8")); } catch { return null; } };

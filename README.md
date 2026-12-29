@@ -114,8 +114,8 @@ Pieces are added when their trigger appears, not on day 0.
 |---|---|---|
 | `core` | day 0 | Check runner, stamps, watchdog, locks, consent gate, guard hook, machine check, worktrees, `AGENTS.md` |
 | `features` | day 0 | Feature manifests, status derived from git, run records, a generated handoff |
-| `ios` | the product has an iOS app | SwiftUI + XcodeGen skeleton, its own simulators, unit and UI test runners that fail on zero tests |
-| `android` | the product has an Android app | Compose skeleton, its own emulators on fixed ports, unit and UI test runners |
+| `ios` | the product has an iOS app | SwiftUI + XcodeGen skeleton, its own simulators, unit and UI test runners that fail on zero tests; the same UI tests on a real iPhone or iPad, once you switch that on and one is attached |
+| `android` | the product has an Android app | Compose skeleton, its own emulators on fixed ports, unit and UI test runners; the same UI tests on a real Android device, once you switch that on and one is attached |
 | `web` | the product has a website | Next.js skeleton with a build fingerprint, a production-build browser check, a production check |
 | `backend` | the product has a backend | Supabase layout, migration rules, one function split into wiring and a tested handler |
 | `fixture` | a client talks to a backend | A local stand-in for the backend, with fault controls, for UI tests |

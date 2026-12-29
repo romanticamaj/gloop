@@ -1,4 +1,4 @@
-// gloop-engine ios@0.1.0 — do not edit here; fix it in the gloop skill
+// gloop-engine ios@0.2.0 — do not edit here; fix it in the gloop skill
 // Reads an `xcodebuild test` or `swift test` log and answers three questions a gate needs:
 // how many tests really executed, which failed and why, which started and never finished.
 //   node apps/ios/scripts/xc-result.mjs <log> [--min <n>] [--label <text>] [--json]

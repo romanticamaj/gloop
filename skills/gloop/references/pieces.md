@@ -153,6 +153,11 @@ All scripts reject unknown flags with exit 2. A gate or script that cannot find 
 - `cmd` runs as `bash -c` from the checkout root with `GLOOP_ROOT` and `GLOOP_GATE` set. A command that
   pipes its output is rejected (the pipe hides the exit code); put pipelines in a script with `pipefail`.
 - List device locks before `machine-heavy-build`.
+- `"when": "<command>"` is a probe for a gate that tests on something that may not be there (the real phone
+  of `ios-ui-device` / `android-ui-device`). It runs first and must answer in seconds: exit 0, the gate
+  runs; exit 1, the gate is `absent` with the probe's last line as the reason (not red, not green, not
+  stamped); any other exit is a broken probe and red. `stamp.mjs verify` needs such a gate only when
+  `--need` names it.
 - `"last": true` marks a gate that judges what the other gates did (the `spec` piece's `spec-results`). It
   runs after every other gate of the run, whatever its level and its place in the file, and only when all of
   them are green; otherwise it is `not-run`. Its stamp entry lists the gate runs of that one run (`judged`),

@@ -1,4 +1,4 @@
-# gloop-engine ios@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine ios@0.2.0 — do not edit here; fix it in the gloop skill
 # Shared helpers for the iOS scripts. Source it: . "$(dirname "$0")/lib.sh"
 # Runs on macOS bash 3.2. Always write ${var} (a bare $var followed by a non-ASCII character is misparsed).
 
@@ -49,4 +49,18 @@ sy_derived_data() {
   if [ -n "${configured}" ]; then echo "${configured}"; return 0; fi
   slug="$(sy_config slug "$(basename "${SY_ROOT}")")"
   echo "${HOME}/Library/Developer/Xcode/DerivedData/${slug}-shared"
+}
+
+# The app's bundle id, read from the one place that defines it. `$(GLOOP_ID_SUFFIX)` in that value is the
+# part a device build adds (see sy_device_suffix); it is left out here.
+sy_bundle() {
+  sed -n 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "${SY_IOS_DIR}/project.yml" \
+    | sed 's/\$(GLOOP_ID_SUFFIX)//' | grep -v '\.uitests$' | head -1
+}
+
+# What a build for a real device adds to the bundle id, so the test build is an app of its own beside the one
+# the owner uses: it does not replace that app, and the tests' reset does not wipe its data. Empty only when
+# the owner chose that (iosDeviceReplaceApp is true in gloop.local.json).
+sy_device_suffix() {
+  if [ "$(sy_local iosDeviceReplaceApp)" = "true" ]; then echo ""; else echo ".dev"; fi
 }

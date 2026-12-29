@@ -1,4 +1,4 @@
-// gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+// gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 // Sums Gradle's JUnit XML reports. A Gradle run that is "up to date" or whose filter matches nothing exits 0
 // with no tests; this makes that red.
 //   node apps/android/scripts/junit-result.mjs [--min <n>] [--label <text>] [--json] <dir-or-xml>…

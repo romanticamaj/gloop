@@ -1,4 +1,4 @@
-# gloop-engine android@0.1.0 — do not edit here; fix it in the gloop skill
+# gloop-engine android@0.2.0 — do not edit here; fix it in the gloop skill
 # JVM unit tests (no emulator; runs on macOS and Linux).
 #   bash apps/android/scripts/unit.sh
 # Runs :domain:test and :app:testDebugUnitTest. Red when Gradle fails, when a test fails, and when zero

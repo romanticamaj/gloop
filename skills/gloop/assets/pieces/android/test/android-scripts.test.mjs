@@ -91,7 +91,16 @@ function project({ local, avdOnPort = "Acme_Phone", running = true, instrument =
       "-s ${SERIAL} exec-out screencap -p") printf 'PNGDATA' ;;
       "-s ${SERIAL} install "*) sleep ${installSleep}; echo Success ;;
       "-s ${SERIAL} shell am instrument "*) cat "${root}/instrument.out" ;;
+      "devices -l") echo "List of devices attached"; ${running ? `echo "${SERIAL}          device product:sdk model:sdk_gphone64 transport_id:1"` : ":"}; cat "${root}/real-devices.txt" ;;
+      "-s "*" shell getprop ro.kernel.qemu") if [ -f "${root}/qemu-$2" ]; then echo 1; else echo 0; fi ;;
+      "-s "*" shell getprop ro.product.model") echo "Pixel 9" ;;
+      "-s "*" shell getprop ro.build.version.release") echo "16" ;;
+      "-s "*" shell dumpsys window") if [ -f "${root}/locked-$2" ]; then echo "  mDreamingLockscreen=true mShowingDream=false"; else echo "  mDreamingLockscreen=false"; fi ;;
+      "-s "*" install "*) if [ -f "${root}/install.out" ]; then cat "${root}/install.out"; exit 1; fi; echo Success ;;
+      "-s "*" shell am instrument "*) cat "${root}/instrument.out" ;;
+      "-s "*" uninstall "*) echo Success ;;
     esac`);
+  writeFileSync(join(root, "real-devices.txt"), "REALPHONE123           device usb:1-1 product:panther model:Pixel_9 device:panther transport_id:2\n");
   stub(join(sdk, "emulator/emulator"), `if [ "$1" = "-list-avds" ]; then printf '%s\\n' ${avds.map((a) => `"${a}"`).join(" ")}; fi`);
   stub(join(sdk, "cmdline-tools/latest/bin/avdmanager"), 'if [ "$1" = "create" ]; then cat >/dev/null; fi; exit 0');
   if (foregroundSeq) writeFileSync(join(root, "foreground.seq"), foregroundSeq.join("\n") + "\n");
@@ -339,6 +348,10 @@ test("no script runs installDebug or connectedAndroidTest, stops the Gradle daem
     assert.doesNotMatch(code, /installDebug|connected\w*AndroidTest|gradlew[^\n]*--stop/, name);
     for (const m of code.matchAll(/sy_adb ([^\n]*)/g)) assert.ok(/^(-s "\$\{serial\}"|devices|"\$@")/.test(m[1]) || m[1].startsWith("()"), `${name}: adb without -s: ${m[0]}`);
   }
+  // device.sh asks about real devices: every adb command but the listing names the serial it was given.
+  const device = readFileSync(join(SCRIPTS, "device.sh"), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.doesNotMatch(device, /installDebug|connected\w*AndroidTest| install /);
+  for (const m of device.matchAll(/sy_adb ([^\n]*)/g)) assert.ok(/^(-s "\$\{(serial|1)\}"|devices -l)/.test(m[1]), `device.sh: adb without -s: ${m[0]}`);
 });
 
 test("unit.sh: counts this run's JUnit reports; zero tests and a Gradle failure are red", () => {
@@ -382,4 +395,131 @@ test("the shipped Gradle wrapper jar is the one named in THIRD_PARTY_NOTICES.md,
   assert.ok(notice.includes(createHash("sha256").update(jar).digest("hex")), "the jar changed: update the notice (and check the hash against Gradle's published one)");
   const version = /gradle-([0-9.]+)-bin\.zip/.exec(readFileSync(join(HERE, "../files/app/gradle/wrapper/gradle-wrapper.properties"), "utf8"))[1];
   assert.ok(notice.includes(`| Version | ${version} `));
+});
+
+// ── a real device ───────────────────────────────────────────────────────────────────────────────────────────
+const REAL = "REALPHONE123";
+const GRADLE_WITH_SUFFIX = 'android {\n    defaultConfig {\n        applicationId = "com.acme.app"\n    }\n    buildTypes {\n        debug {\n            (project.findProperty("gloopIdSuffix") as String?)?.takeIf { it.isNotEmpty() }?.let { applicationIdSuffix = it }\n        }\n    }\n}\n';
+const BASE_LOCAL = { androidAvdPhone: "Acme_Phone", androidPortPhone: PORT, androidAvdTablet: "Acme_Tablet", androidPortTablet: PORT + 2, androidDevice: "auto" };
+const attached = (p, ...lines) => writeFileSync(join(p.root, "real-devices.txt"), lines.map((l) => `${l}\n`).join(""));
+const usb = (serial, state = "device") => `${serial}           ${state} usb:1-1 product:panther model:Pixel_9 device:panther transport_id:2`;
+
+test("device.sh: the one attached real device is the one; an emulator is never a real device, whatever its serial", () => {
+  // Not switched on for this machine: the attached phone is left alone.
+  const untouched = project();
+  let r = untouched.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /real-device tests are not switched on for this machine \(androidDevice in gloop\.local\.json: "auto"/);
+  assert.deepEqual([untouched.run("device.sh", ["probe"]).status, untouched.run("ui-test.sh", ["device"]).status], [1, 1]);
+  assert.ok(!untouched.log().some((l) => /^gradlew| install /.test(l)));
+  const p = project({ local: BASE_LOCAL });
+  r = p.run("device.sh", ["pick"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [0, REAL], r.stderr);
+  assert.match(p.run("device.sh", ["list"]).stdout, new RegExp(`^${REAL}\\tPixel 9\\tAndroid 16\\tdevice\\n$`));
+  // An emulator reached over the network has an address for a serial.
+  attached(p, usb("192.0.2.5:5555"));
+  writeFileSync(join(p.root, "qemu-192.0.2.5:5555"), "");
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no Android phone or tablet is attached/);
+  assert.match(p.run("device.sh", ["list"]).stdout, /no Android phone or tablet is attached/);
+  for (const bad of [[], ["pick", "x"], ["install"]]) assert.equal(p.run("device.sh", bad).status, 2);
+});
+
+test("device.sh: several devices need a serial, an unaccepted debugging prompt is the owner's, a named device that is away is nothing to test on, off means off", () => {
+  let p = project({ local: BASE_LOCAL });
+  attached(p, usb("AAA111"), usb("BBB222"));
+  let r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /2 devices are attached and gloop\.local\.json does not say which one[^\n]*\n  AAA111 \(Pixel 9\)\n  BBB222/);
+  p = project({ local: { ...BASE_LOCAL, androidDevice: "BBB222" } });
+  attached(p, usb("AAA111"), usb("BBB222"));
+  assert.equal(p.run("device.sh", ["pick"]).stdout.trim(), "BBB222");
+  attached(p, usb("AAA111"));
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the device named in gloop\.local\.json \(androidDevice\) is not attached/);
+  p = project({ local: { ...BASE_LOCAL, androidDevice: "off" } });
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not switched on for this machine/);
+  p = project({ local: BASE_LOCAL });
+  attached(p, usb("AAA111", "unauthorized"));
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /accept the USB debugging prompt/);
+});
+
+test("device.sh probe: nothing attached or a locked device is 'not there' with the reason; what the owner must settle lets the gate run and say so", () => {
+  const p = project({ local: BASE_LOCAL });
+  assert.equal(p.run("device.sh", ["probe"]).status, 0);
+  writeFileSync(join(p.root, `locked-${REAL}`), "");
+  let r = p.run("device.sh", ["probe"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [1, "the attached device is locked; unlock it to test on it"]);
+  attached(p);
+  r = p.run("device.sh", ["probe"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [1, "no Android phone or tablet is attached"]);
+  attached(p, usb("AAA111"), usb("BBB222"));
+  assert.equal(p.run("device.sh", ["probe"]).status, 0, "two devices and no serial: the gate runs and is red with the list");
+});
+
+test("ui-test.sh device: an app of its own id on the real device only, fixtures through adb reverse, and the emulator is left alone", async () => {
+  const port = String(await freePort());
+  const p = project({ local: BASE_LOCAL });
+  writeFileSync(join(p.root, "apps/android/app/build.gradle.kts"), GRADLE_WITH_SUFFIX);
+  const r = p.run("ui-test.sh", ["device", "-only", "HomeTest"], { FIXTURE_PORT: port });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /android-ui device: executed 1, passed 1, failed 0/);
+  const calls = p.log();
+  assert.ok(calls.includes("gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest -PgloopIdSuffix=.dev"), calls.join("\n"));
+  assert.ok(calls.includes(`adb -s ${REAL} install -r -t app/build/outputs/apk/debug/app-debug.apk`));
+  assert.ok(calls.includes(`adb -s ${REAL} reverse tcp:${port} tcp:${port}`));
+  assert.ok(calls.includes(`adb -s ${REAL} shell am instrument -w -r -e class com.acme.app.HomeTest -e fixtureBase http://127.0.0.1:${port} com.acme.app.dev.test/androidx.test.runner.AndroidJUnitRunner`), calls.join("\n"));
+  assert.ok(calls.indexOf(`adb -s ${REAL} reverse --remove tcp:${port}`) > calls.findIndex((l) => l.includes("am instrument")), "the reverse rule is taken away after the run");
+  assert.ok(!calls.some((l) => l.includes(SERIAL) && !l.startsWith("adb devices")) && !calls.some((l) => /^emulator |uninstall/.test(l)), "no emulator is started or used, nothing is uninstalled");
+  const status = spawnSync(process.execPath, [join(p.root, "tools/gloop/fixture-server.mjs"), "status", "--port", port], { encoding: "utf8" });
+  assert.match(status.stdout, /not running/);
+  // The owner chose the real id.
+  const q = project({ local: { ...BASE_LOCAL, androidDeviceReplaceApp: "true" } });
+  assert.equal(q.run("ui-test.sh", ["device"], { FIXTURE_PORT: port }).status, 0);
+  assert.ok(q.log().includes("gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest"));
+  assert.ok(q.log().some((l) => l.endsWith("com.acme.app.test/androidx.test.runner.AndroidJUnitRunner")));
+});
+
+test("ui-test.sh device: refuses before any build when the app on the device would be replaced or there is no device; a refused install removes nothing", async () => {
+  const port = String(await freePort());
+  let p = project({ local: BASE_LOCAL });
+  let r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /would install over the app that is on the device and the tests would reset its data\. Nothing was built or installed\.[^]*gloopIdSuffix[^]*androidDeviceReplaceApp/);
+  assert.ok(!p.log().some((l) => /^gradlew| install /.test(l)));
+  p = project({ local: BASE_LOCAL });
+  attached(p);
+  r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /android-ui device: no Android phone or tablet is attached/);
+  assert.ok(!p.log().some((l) => /^gradlew/.test(l)));
+  p = project({ local: BASE_LOCAL });
+  writeFileSync(join(p.root, "apps/android/app/build.gradle.kts"), GRADLE_WITH_SUFFIX);
+  writeFileSync(join(p.root, "install.out"), "adb: failed to install app-debug.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.acme.app.dev signatures do not match newer version]\n");
+  r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /could not install the app APK[^]*already has an app with this id from another source or a newer version\. Nothing was removed/);
+  assert.ok(!p.log().some((l) => /uninstall|am instrument/.test(l)));
+});
+
+test("device.sh clean: removes the two test packages from the real device, and never the app under its real id", () => {
+  const p = project({ local: BASE_LOCAL });
+  const r = p.run("device.sh", ["clean"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(p.log().filter((l) => l.includes("uninstall")), [`adb -s ${REAL} uninstall com.acme.app.dev`, `adb -s ${REAL} uninstall com.acme.app.dev.test`]);
+  const q = project({ local: { ...BASE_LOCAL, androidDeviceReplaceApp: "true" } });
+  const refused = q.run("device.sh", ["clean"]);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /the app on the device is the real one; it is not removed by a script/);
+  assert.ok(!q.log().some((l) => l.includes("uninstall")));
+});
+
+test("the seed Gradle file has the place for the device build's own application id", () => {
+  assert.match(readFileSync(join(HERE, "../files/app/app/build.gradle.kts"), "utf8"), /findProperty\("gloopIdSuffix"\)[^\n]*applicationIdSuffix = it/);
 });

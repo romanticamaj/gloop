@@ -81,6 +81,15 @@ const writeRun = () => writeFileSync(runFile, `${JSON.stringify(run, null, 2)}\n
 function runGate(name) {
   const gate = doc.gates[name];
   if (gate.platform === "macos" && process.platform !== "darwin") return { status: "skipped", note: "needs macOS; not stamped" };
+  if (gate.when) {
+    // The gate tests on something that may not be there (a phone on a cable). The probe answers in seconds:
+    // exit 0 it is there, exit 1 it is not (the gate is absent: not red, not green, not stamped), anything
+    // else is a broken probe and red.
+    const probe = spawnSync("bash", ["-c", gate.when], { cwd: root, encoding: "utf8", timeout: (gate.whenSec || 60) * 1000, env: { ...process.env } });
+    const said = `${probe.stdout || ""}\n${probe.stderr || ""}`.trim().split("\n").filter(Boolean).pop() || "";
+    if (probe.status === 1) return { status: "absent", note: `${said || "what it tests on is not there"}; not stamped` };
+    if (probe.status !== 0) return { status: "red", code: probe.status === null ? 124 : probe.status, at: new Date().toISOString(), note: `its probe (${gate.when}) ${probe.status === null ? "did not answer in time" : `exited ${probe.status}`}${said ? `: ${said}` : ""}` };
+  }
   const log = join(logDir, `${name.replace(/[^a-z0-9_-]/g, "_")}.log`);
   rmSync(`${log}.hang`, { force: true });
   let cmd = ["bash", join(HERE, "watch.sh"), "--name", name, "--log", log, "--stall", String(gate.stallSec || 900), "--max", String(gate.maxSec || 5400)];
@@ -106,7 +115,8 @@ function runGate(name) {
 const isLast = (g) => doc.gates[g.name].last === true;
 const first = plan.gates.filter((g) => !isLast(g));
 const order = [...first.filter((g) => doc.gates[g.name].level === "fast"), ...first.filter((g) => doc.gates[g.name].level !== "fast"), ...plan.gates.filter(isLast)];
-const notGreen = () => Object.entries(results).filter(([, r]) => !["green", "skipped"].includes(r.status)).map(([n]) => n);
+const PASSING = ["green", "skipped", "absent"];
+const notGreen = () => Object.entries(results).filter(([, r]) => !PASSING.includes(r.status)).map(([n]) => n);
 let fastRed = false;
 writeRun();
 for (const { name } of order) {
@@ -117,16 +127,16 @@ for (const { name } of order) {
   const r = results[name] = runGate(name);
   run.gates[name] = { ...run.gates[name], status: r.status, endedAt: r.at || new Date().toISOString() };
   writeRun();
-  if (!["green", "skipped"].includes(r.status) && doc.gates[name].level === "fast" && !last) fastRed = true;
+  if (!PASSING.includes(r.status) && doc.gates[name].level === "fast" && !last) fastRed = true;
   const extra = [r.seconds !== undefined ? `${r.seconds}s` : "", r.hangs ? `hung ${r.hangs} time(s), killed and retried` : "", r.note || ""].filter(Boolean).join(" · ");
-  say(`${r.status === "green" ? "✓" : r.status === "skipped" ? "–" : "✗"} ${name}: ${r.status.toUpperCase()}${r.code ? ` (exit ${r.code})` : ""}${extra ? ` · ${extra}` : ""}`);
+  say(`${r.status === "green" ? "✓" : ["skipped", "absent"].includes(r.status) ? "–" : "✗"} ${name}: ${r.status.toUpperCase()}${r.code ? ` (exit ${r.code})` : ""}${extra ? ` · ${extra}` : ""}`);
   if (["red", "hang"].includes(r.status) && existsSync(r.log)) {
     const tail = readFileSync(r.log, "utf8").trimEnd().split("\n").slice(-30).map((l) => `    ${l}`).join("\n");
     say(`${tail}\n    full log: ${r.log}`);
   }
 }
 
-const bad = Object.entries(results).filter(([, r]) => !["green", "skipped"].includes(r.status)).map(([n]) => n);
+const bad = Object.entries(results).filter(([, r]) => !PASSING.includes(r.status)).map(([n]) => n);
 const treeAfter = treeHash(root);
 let exit = bad.length ? 1 : 0;
 let stamp = null;

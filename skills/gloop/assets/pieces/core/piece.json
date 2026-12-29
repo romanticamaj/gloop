@@ -1,6 +1,6 @@
 {
   "name": "core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "summary": "Check runner, stamps, watchdog, locks, consent gate and guard hook, doctor, worktree helper, commit checks, meta-tests, AGENTS.md skeleton (with CLAUDE.md and GEMINI.md pointing at it), setup state.",
   "trigger": "day 0 (installed by init)",
   "requires": [],

@@ -126,6 +126,41 @@ Home once near the end). No rerun is needed. On a machine nobody watches set `GL
 A script started by hand takes no lock and has no watchdog. Use `check.mjs --gate <name>` when anything else
 may be running; use `ui-test.sh … -only <Class>` by hand only while no gate runs in any worktree.
 
+### A real device
+
+Each platform has a third device gate, `ios-ui-device` and `android-ui-device`, for the real phone or tablet
+attached to this machine. It runs the same UI tests as the simulator and emulator gates.
+
+- **Off until the owner switches it on, per machine.** A run puts a build on a personal device (and on iOS
+  registers things with the Apple team), so nothing happens while `iosDevice` / `androidDevice` is not set
+  in `gloop.local.json`. The owner steps `ios-device` and `android-device` say what a run does;
+  `node <skill>/scripts/gloop.mjs set --local iosDevice=auto` switches it on. You do not switch it on yourself.
+- **Then it finds the device itself.** Each gate has a probe (`"when"` in `gates.json`:
+  `bash apps/<platform>/scripts/device.sh probe`). Not switched on, no device attached, or a locked one: the
+  gate is `absent`, which is not red, not green and not stamped. `stamp.mjs verify` does not ask for it, so
+  landing and release never wait for a phone. With a device attached it runs like any gate, and red is red.
+- **Which device.** With `auto`, the one that is attached; with several, the gate is red and lists them
+  until `iosDevice` (UDID or exact name) or `androidDevice` (serial) names one. `device.sh list` shows what
+  is attached; an emulator or simulator is never taken for a real device.
+- **What goes onto it.** A test build with its own id (`<id>.dev`) and, on iOS, the test runner app; on
+  Android the test APK. It sits beside the app the owner uses: that app is not replaced and the tests' reset
+  does not touch its data. A project whose `project.yml` or Gradle file has no place for the suffix is
+  refused with the line to add; `iosDeviceReplaceApp` / `androidDeviceReplaceApp` set to `true` is the
+  owner saying the real id may be used. Nothing is ever uninstalled by a run. `device.sh clean` removes the
+  two test packages.
+- **iOS needs** `appleTeamId`, a real bundle id (not the placeholder), Developer Mode on, and Xcode signed
+  in to the team: the build uses automatic signing with `-allowProvisioningUpdates`, which registers the
+  test build's id and the device with the team on the first run. Owner step `ios-device` says so.
+- **Test data.** Android reaches the fixture server through `adb reverse` on the cable. An iPhone cannot
+  reach the Mac's `127.0.0.1`, so for that run the fixture server listens on the Mac's network address
+  (`iosDeviceHost` overrides the guess) and both must be on the same network; iOS asks once per install
+  whether the app may use the local network, and `launchApp` answers it.
+- **By hand:** `bash apps/<platform>/scripts/ui-test.sh device -only <Class>`, under the same rule as above.
+
+A test that only a real device can run (push delivery, the camera) is skipped by the simulator gate; with
+the `spec` piece a skipped test is red there, so name such a test in an acceptance item only together with a
+`manual:` item, or keep it out of the simulator target.
+
 ## 6. Adding a screen, with its tests, on both platforms
 
 1. Write the behaviour as one sentence and choose an id: `<screen>.<what the user sees or gets>`.
@@ -365,8 +400,13 @@ Not verified:
   pinned versions in `apps/android/gradle/libs.versions.toml` are the ones that ran here; newer ones are untested.
 - `android-ui-*` gates are marked `"platform": "macos"` because that is the only place they ran. On Linux with
   an emulator, remove the mark in `gates.json` and expect to adjust `emu.sh`.
-- A real device, signing, archives, TestFlight, Play upload: none of it. These pieces stop at simulator and
-  emulator tests; the owner steps for bundle id, team id and package name are recorded, not exercised.
+- Signing, archives, TestFlight, Play upload: none of it; the owner steps for bundle id, team id and package
+  name are recorded, not exercised.
+- The real-device gates on a real device. `device.sh` and the `device` mode of `ui-test.sh` are tested
+  against stub `xcrun devicectl`, `xcodebuild` and `adb` (which device is picked, what is refused, what is
+  installed where); the listing format was read from a Mac with a phone on the cable, and the two skeletons
+  were built with the suffix. No test build was installed on a device, so signing with
+  `-allowProvisioningUpdates`, the local-network question and `adb reverse` on a real phone are unproven.
 - A watchdog kill or a lock wait on a real hung device run. The stub tests cover `adb install` timing out and
   a busy emulator; no real hang was provoked.
 - `sim.sh` / `emu.sh` choosing a device type or system image on a machine where the defaults (newest

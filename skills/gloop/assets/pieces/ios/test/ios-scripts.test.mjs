@@ -63,7 +63,12 @@ function project({ local = { iosSimPhone: "Acme iPhone", iosSimTablet: "Acme iPa
       "simctl list runtimes -j") cat "${root}/runtimes.json" ;;
       "simctl create "*) echo "UDID-NEW" ;;
       "simctl io "*" screenshot "*) printf 'PNGDATA' > "$5" ;;
+      "devicectl list devices --json-output "*) cp "${root}/real-devices.json" "$5" ;;
+      "devicectl device info lockState "*) for last; do :; done; cp "${root}/lock.json" "$last" ;;
+      "devicectl device uninstall app "*) exit 0 ;;
     esac`);
+  writeFileSync(join(root, "real-devices.json"), JSON.stringify({ result: { devices: [] } }));
+  writeFileSync(join(root, "lock.json"), JSON.stringify({ result: { passcodeRequired: false } }));
   stub("xcodegen", "exit 0");
   stub("xcodebuild", `cat "${root}/xcodebuild.out"; exit ${xcodebuildExit}`);
   stub("swift", `cat "${root}/swift.out"; exit ${swiftExit}`);
@@ -211,7 +216,7 @@ test("sim.sh launch and screenshot: only on this project's booted simulator, wit
   booted.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-0"][0].state = "Booted";
   const p = project();
   writeFileSync(join(p.root, "devices.json"), JSON.stringify(booted));
-  writeFileSync(join(p.root, "apps/ios/project.yml"), "targets:\n  App:\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.acme.app\n  AppUITests:\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.acme.app.uitests\n");
+  writeFileSync(join(p.root, "apps/ios/project.yml"), "targets:\n  App:\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.acme.app$(GLOOP_ID_SUFFIX)\n  AppUITests:\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.acme.app.uitests\n");
   const launch = p.run("sim.sh", ["phone", "launch", "-acme_RESET", "YES", "-acme_TODAY", "2026-01-15"]);
   assert.equal(launch.status, 0, launch.stderr);
   assert.ok(p.log().includes("xcrun simctl launch --terminate-running-process UDID-OURS com.acme.app -acme_RESET YES -acme_TODAY 2026-01-15"), p.log().join("\n"));
@@ -241,4 +246,169 @@ test("teardown.sh: deletes this project's simulators and its own build output, a
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /left alone: \/tmp/);
   assert.equal(p.run("teardown.sh", ["now"]).status, 2);
+});
+
+// ── a real device ───────────────────────────────────────────────────────────────────────────────────────────
+// What `xcrun devicectl list devices` reports: a device on the cable, one this Mac only remembers, a simulator.
+const real = (udid, name, { tunnelState = "disconnected", developerModeStatus = "enabled", reality = "physical", platform = "iOS", pairingState = "paired" } = {}) => ({
+  connectionProperties: { pairingState, tunnelState, ...(tunnelState === "unavailable" ? {} : { transportType: "wired" }) },
+  deviceProperties: { name, osVersionNumber: "26.1", developerModeStatus },
+  hardwareProperties: { udid, platform, reality, deviceType: "iPhone", marketingName: "iPhone 17" },
+});
+const attach = (p, ...devices) => writeFileSync(join(p.root, "real-devices.json"), JSON.stringify({ result: { devices } }));
+const YML = (id) => `settings:\n  base:\n    GLOOP_ID_SUFFIX: ""\ntargets:\n  App:\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: ${id}\n  AppUITests:\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.acme.app.uitests\n`;
+const LOCAL = { iosSimPhone: "Acme iPhone", iosSimTablet: "Acme iPad", appleTeamId: "TEAM123456", iosDevice: "auto" };
+
+test("device.sh: the one attached device is the one; a remembered device, a simulator and an unpaired one are not attached", () => {
+  // Not switched on for this machine: an attached device is left alone.
+  const untouched = project();
+  attach(untouched, real("UDID-REAL", "Work phone"));
+  let r = untouched.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /real-device tests are not switched on for this machine \(iosDevice in gloop\.local\.json: "auto"/);
+  assert.deepEqual([untouched.run("device.sh", ["probe"]).status, untouched.run("ui-test.sh", ["device"]).status], [1, 1]);
+  assert.ok(!untouched.log().some((l) => /^(xcodebuild|xcodegen)/.test(l)));
+  const p = project({ local: LOCAL });
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no iPhone or iPad is attached/);
+  assert.match(p.run("device.sh", ["list"]).stdout, /no iPhone or iPad is attached/);
+  attach(p, real("UDID-AWAY", "Old phone", { tunnelState: "unavailable" }), real("UDID-SIM", "Sim", { reality: "simulated" }), real("UDID-NEW", "New", { pairingState: "unpaired" }), real("UDID-WATCH", "Watch", { platform: "watchOS" }));
+  assert.equal(p.run("device.sh", ["pick"]).status, 1);
+  attach(p, real("UDID-AWAY", "Old phone", { tunnelState: "unavailable" }), real("UDID-REAL", "Work phone"));
+  r = p.run("device.sh", ["pick"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [0, "UDID-REAL"]);
+  assert.match(p.run("device.sh", ["list"]).stdout, /^UDID-REAL\tWork phone\tiPhone 17\tiOS 26\.1\tDeveloper Mode enabled\n$/);
+  for (const bad of [[], ["pick", "x"], ["install"]]) assert.equal(p.run("device.sh", bad).status, 2);
+});
+
+test("device.sh: several devices need a name, a named device that is away is nothing to test on, and off means off", () => {
+  const two = [real("UDID-A", "Work phone"), real("UDID-B", "Test pad")];
+  let p = project({ local: LOCAL });
+  attach(p, ...two);
+  let r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /2 devices are attached and gloop\.local\.json does not say which one[^\n]*\n  Work phone \(iPhone 17, iOS 26\.1\)\n  Test pad/);
+  for (const [iosDevice, want] of [["Test pad", "UDID-B"], ["UDID-A", "UDID-A"]]) {
+    p = project({ local: { ...LOCAL, iosDevice } });
+    attach(p, ...two);
+    assert.equal(p.run("device.sh", ["pick"]).stdout.trim(), want);
+  }
+  p = project({ local: { ...LOCAL, iosDevice: "Someone else's" } });
+  attach(p, ...two);
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the device named in gloop\.local\.json \(iosDevice\) is not attached/);
+  p = project({ local: { ...LOCAL, iosDevice: "off" } });
+  attach(p, real("UDID-A", "Work phone"));
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not switched on for this machine/);
+  p = project({ local: LOCAL });
+  attach(p, real("UDID-A", "Work phone", { developerModeStatus: "disabled" }));
+  r = p.run("device.sh", ["pick"]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Developer Mode is off on "Work phone"/);
+});
+
+test("device.sh probe: nothing attached or a locked device is 'not there' with the reason; what the owner must settle lets the gate run and say so", () => {
+  const p = project({ local: LOCAL });
+  let r = p.run("device.sh", ["probe"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [1, "no iPhone or iPad is attached"]);
+  attach(p, real("UDID-A", "Work phone"));
+  assert.equal(p.run("device.sh", ["probe"]).status, 0);
+  writeFileSync(join(p.root, "lock.json"), JSON.stringify({ result: { passcodeRequired: true } }));
+  r = p.run("device.sh", ["probe"]);
+  assert.deepEqual([r.status, r.stdout.trim()], [1, "the attached device is locked; unlock it to test on it"]);
+  // A lock state that cannot be read is left for the run to find out.
+  writeFileSync(join(p.root, "lock.json"), "not json");
+  assert.equal(p.run("device.sh", ["probe"]).status, 0);
+  attach(p, real("UDID-A", "Work phone"), real("UDID-B", "Test pad"));
+  assert.equal(p.run("device.sh", ["probe"]).status, 0, "two devices and no name: the gate runs and is red with the list");
+});
+
+test("ui-test.sh device: signs for the team, builds an app of its own id, serves fixtures on the Mac's address, and boots no simulator", async () => {
+  const port = String(await freePort());
+  const p = project({ local: LOCAL, xcodebuild: "Test Case '-[AppUITests.HomeUITests testShowsInjectedToday]' passed (2.0 seconds).\n** TEST SUCCEEDED **\n" });
+  writeFileSync(join(p.root, "apps/ios/project.yml"), YML("com.acme.app$(GLOOP_ID_SUFFIX)"));
+  attach(p, real("UDID-REAL", "Work phone"));
+  writeFileSync(join(p.root, "stub-bin/xcodebuild"), `#!/bin/bash\necho "xcodebuild $*" >> "${p.root}/calls.log"\necho "base=$TEST_RUNNER_FIXTURE_BASE" >> "${p.root}/calls.log"\nnode -e 'fetch(process.argv[1]).then((r) => r.json()).then((j) => console.log("health " + (j.root ? "ok" : "bad")), () => console.log("health unreachable"))' "$TEST_RUNNER_FIXTURE_BASE/__fixture/health" >> "${p.root}/calls.log"\ncat "${p.root}/xcodebuild.out"\n`);
+  const r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port, GLOOP_DEVICE_HOST: "127.0.0.1" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ios-ui device: device UDID-REAL, app id com\.acme\.app\.dev, fixtures at 127\.0\.0\.1:/);
+  assert.match(r.stdout, /ios-ui device: executed 1, passed 1, failed 0/);
+  const calls = p.log();
+  const build = calls.find((l) => l.startsWith("xcodebuild test"));
+  assert.match(build, /-destination platform=iOS,id=UDID-REAL /);
+  assert.match(build, /-allowProvisioningUpdates DEVELOPMENT_TEAM=TEAM123456 GLOOP_ID_SUFFIX=\.dev$/);
+  assert.ok(calls.includes(`base=http://127.0.0.1:${port}`) && calls.includes("health ok"), calls.join("\n"));
+  assert.ok(!calls.some((l) => /simctl (boot|create|bootstatus)/.test(l)), "no simulator is touched");
+  const status = spawnSync(process.execPath, [join(p.root, "tools/gloop/fixture-server.mjs"), "status", "--port", port], { encoding: "utf8" });
+  assert.match(status.stdout, /not running/);
+  // The owner chose to test the real id: no suffix.
+  const q = project({ local: { ...LOCAL, iosDeviceReplaceApp: "true" }, xcodebuild: "Test Case '-[AppUITests.HomeUITests testA]' passed (1.0 seconds).\n" });
+  writeFileSync(join(q.root, "apps/ios/project.yml"), YML("com.acme.app"));
+  attach(q, real("UDID-REAL", "Work phone"));
+  const again = q.run("ui-test.sh", ["device", "-only", "HomeUITests"], { FIXTURE_PORT: port, GLOOP_DEVICE_HOST: "127.0.0.1" });
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(q.log().find((l) => l.startsWith("xcodebuild test")), /GLOOP_ID_SUFFIX= -only-testing:AppUITests\/HomeUITests$/);
+});
+
+test("ui-test.sh device: refuses before any build when the app on the device would be replaced, the id is a placeholder, or there is no team or device", async () => {
+  const port = String(await freePort());
+  const cases = [
+    [{ local: LOCAL }, YML("com.acme.app$(GLOOP_ID_SUFFIX)"), [], /no iPhone or iPad is attached/],
+    [{ local: { iosSimPhone: "Acme iPhone", iosDevice: "auto" } }, YML("com.acme.app$(GLOOP_ID_SUFFIX)"), [real("U", "Phone")], /appleTeamId is not set in gloop\.local\.json/],
+    [{ local: LOCAL }, YML("com.example.acme$(GLOOP_ID_SUFFIX)"), [real("U", "Phone")], /still the placeholder com\.example\.acme/],
+    [{ local: LOCAL }, YML("com.acme.app"), [real("U", "Phone")], /would install over the app that is on the device and the tests would reset its data\. Nothing was built or installed\.[^]*PRODUCT_BUNDLE_IDENTIFIER: com\.acme\.app\$\(GLOOP_ID_SUFFIX\)[^]*iosDeviceReplaceApp/],
+    [{ local: LOCAL }, YML("com.acme.app$(GLOOP_ID_SUFFIX)"), [real("U", "Phone"), real("V", "Pad")], /2 devices are attached/],
+  ];
+  for (const [options, yml, devices, why] of cases) {
+    const p = project(options);
+    writeFileSync(join(p.root, "apps/ios/project.yml"), yml);
+    attach(p, ...devices);
+    const r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port, GLOOP_DEVICE_HOST: "127.0.0.1" });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, why);
+    assert.ok(!p.log().some((l) => /^(xcodebuild|xcodegen)/.test(l)), `nothing is built: ${p.log().join(" | ")}`);
+  }
+});
+
+test("ui-test.sh device: a fixture server the device cannot reach stops the run, and a failed run says what the owner can do", async () => {
+  const port = String(await freePort());
+  const p = project({ local: LOCAL, xcodebuild: "error: Developer Mode disabled\nxcodebuild: error: Unable to launch because the device is locked.\n** TEST FAILED **\n", xcodebuildExit: 65 });
+  writeFileSync(join(p.root, "apps/ios/project.yml"), YML("com.acme.app$(GLOOP_ID_SUFFIX)"));
+  attach(p, real("UDID-REAL", "Work phone"));
+  // An address nothing answers at (TEST-NET-1): the device could not load its test data from there.
+  let r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port, GLOOP_DEVICE_HOST: "192.0.2.1" });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /does not answer at 192\.0\.2\.1, the address the device would use/);
+  assert.ok(!p.log().some((l) => l.startsWith("xcodebuild")));
+  r = p.run("ui-test.sh", ["device"], { FIXTURE_PORT: port, GLOOP_DEVICE_HOST: "127.0.0.1" });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /ios-ui device: the device was locked\. Unlock it/);
+  assert.match(r.stdout, /ios-ui device: Developer Mode is off on the device/);
+});
+
+test("device.sh clean: removes the test build and the test runner, and never the app under its real id", () => {
+  const p = project({ local: LOCAL });
+  writeFileSync(join(p.root, "apps/ios/project.yml"), YML("com.acme.app$(GLOOP_ID_SUFFIX)"));
+  attach(p, real("UDID-REAL", "Work phone"));
+  const r = p.run("device.sh", ["clean"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(p.log().filter((l) => l.includes("uninstall")), ["xcrun devicectl device uninstall app --device UDID-REAL com.acme.app.dev", "xcrun devicectl device uninstall app --device UDID-REAL com.acme.app.uitests.xctrunner"]);
+  const q = project({ local: { ...LOCAL, iosDeviceReplaceApp: "true" } });
+  attach(q, real("UDID-REAL", "Work phone"));
+  const refused = q.run("device.sh", ["clean"]);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /the app on the device is the real one; it is not removed by a script/);
+  assert.ok(!q.log().some((l) => l.includes("uninstall")));
+});
+
+test("the seed project has the place for the device build's own bundle id, and asks for the local network in debug builds only", () => {
+  const yml = readFileSync(join(HERE, "../files/app/project.yml"), "utf8");
+  assert.match(yml, /^ {4}GLOOP_ID_SUFFIX: ""$/m);
+  assert.match(yml, /^ {8}PRODUCT_BUNDLE_IDENTIFIER: \{\{BUNDLE_ID\}\}\$\(GLOOP_ID_SUFFIX\)$/m);
+  assert.match(readFileSync(join(HERE, "../files/app/App/Support/Info-Debug.plist"), "utf8"), /NSLocalNetworkUsageDescription/);
+  assert.doesNotMatch(readFileSync(join(HERE, "../files/app/App/Support/Info-Release.plist"), "utf8"), /NSLocalNetworkUsageDescription|NSAllowsLocalNetworking/);
 });
