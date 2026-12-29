@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { project, put, putJson, readJson, sh } from "./helpers.mjs";
+import { commitAll, project, put, putJson, readJson, sh } from "./helpers.mjs";
 
 const meta = (root) => sh(root, "node --test tools/gloop/test/*.test.mjs");
 function broken(name, breakIt, expected) {
@@ -21,6 +21,25 @@ test("green in a freshly initialised project", () => {
   const r = meta(project());
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /# fail 0/);
+});
+
+test("skills an installer put into the project are not the project's files: the meta gate stays green and they select no gate", () => {
+  const root = project();
+  commitAll(root, "chore: start");
+  // What `npx skills add` leaves behind, with content the project's own rules would refuse.
+  put(root, ".agents/skills/other/scripts/serve.mjs", "fetch(\"http://localhost:4000/x\");\n");
+  put(root, ".agents/skills/other/test/thing.test.mjs", "import { test } from \"node:test\";\n");
+  put(root, ".claude/skills/other/run.sh", "#!/usr/bin/env bash\nname=x\necho \"$name\"\n");
+  put(root, "skills-lock.json", "{}\n");
+  const r = meta(root);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(sh(root, "node tools/gloop/commit-check.mjs").code, 0);
+  const plan = sh(root, "node tools/gloop/check.mjs --changed --plan");
+  assert.equal(plan.code, 0, plan.all);
+  assert.doesNotMatch(plan.all, /no path rule matches/);
+  // The same files anywhere else are the project's own, and no rule covers them.
+  put(root, "vendor/other/scripts/serve.mjs", "export const x = 1;\n");
+  assert.match(sh(root, "node tools/gloop/check.mjs --changed --plan").all, /no path rule matches vendor\/other/);
 });
 
 broken("a path rule names a gate that does not exist", (root) => { const g = readJson(root, "gates.json"); g.paths.push({ match: "docs/**", gates: ["ghost"] }); putJson(root, "gates.json", g); }, /gate ghost is not defined/);

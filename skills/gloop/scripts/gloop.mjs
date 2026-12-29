@@ -572,7 +572,8 @@ function init(argv) {
   for (const s of surfaces) if (!SURFACES.includes(s)) die(`--surfaces: unknown surface ${s} (known: ${SURFACES.join(", ")})`, 2);
   const root = process.cwd();
   if (existsSync(join(root, "gloop.config.json"))) die("gloop.config.json already exists here. Use `add <piece>` or `upgrade`.");
-  const others = readdirSync(root).filter((n) => ![".git", ".DS_Store"].includes(n));
+  // What a skills installer or a coding agent leaves in a new folder does not make it an existing project.
+  const others = readdirSync(root).filter((n) => ![".git", ".DS_Store", ".agents", ".claude", ".codex", ".gemini", ".cursor", ".opencode", "skills-lock.json"].includes(n));
   if (others.length && !args.force) die(`this directory is not empty (${others.slice(0, 5).join(", ")}${others.length > 5 ? ", …" : ""}). Use --force to set gloop up in an existing project; existing files are never overwritten.`);
   const config = { name: args.name, slug: args.slug, surfaces, branches: { integration: "dev", production: "main" }, pieces: {} };
   for (const s of args.set) setPath(config, s, true);   // branch names may be chosen here, before anything exists

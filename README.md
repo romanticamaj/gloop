@@ -163,8 +163,9 @@ message, and a `go.mjs --go` line was held for permission and did not run. A pro
 person and the command then running was not observed; neither was the hook's behaviour in bypass mode,
 which is why the hook refuses a go there.
 
-Installing was run for real in Claude Code 2.1, Codex 0.172 and Gemini CLI 0.34, each with an empty
-configuration: the three skills are found in all three. In a live headless Codex session the hook blocked
+Installing from this GitHub repository was run for real in Claude Code 2.1, Codex 0.172 and Gemini CLI 0.34,
+each with an empty configuration, and with `npx skills add` into an empty project: the three skills are found
+every time, and a project set up from the copy the skills CLI installs passes its own check. In a live headless Codex session the hook blocked
 `git push origin main` with the guard's message, and the input Codex sent matched what the tests feed the
 hook. Asked to run a go line, that Codex session declined by itself, citing the project's `AGENTS.md`, so the
 hook's own refusal of a go is covered by tests only. In a Codex project that is not trusted yet the hook file

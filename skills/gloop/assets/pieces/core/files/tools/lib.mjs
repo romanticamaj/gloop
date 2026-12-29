@@ -89,9 +89,13 @@ export function treeHash(root) {
 }
 export const treeOfRef = (root, ref) => git(["rev-parse", `${ref}^{tree}`], { cwd: root });
 
-// Files that exist and are not ignored (tracked or not yet added).
+// Skills that a coding agent or a skills installer put into the project (`npx skills add`, a project-scope
+// plugin or extension). They are someone else's files: the project's own checks do not read them.
+export const VENDORED = /^\.(?:agents|claude|codex|gemini|cursor|opencode|windsurf)\/(?:skills|plugins|extensions)\/(?!gloop-milestone\/)/;
+export const isVendored = (path) => VENDORED.test(path) || path === "skills-lock.json";
+// The project's files that exist and are not ignored (tracked or not yet added).
 export function listFiles(root) {
-  return git(["ls-files", "-co", "--exclude-standard"], { cwd: root }).split("\n").filter((f) => f && existsSync(join(root, f)));
+  return git(["ls-files", "-co", "--exclude-standard"], { cwd: root }).split("\n").filter((f) => f && !isVendored(f) && existsSync(join(root, f)));
 }
 
 // `**` crosses directories, `*` and `?` do not. A pattern without a slash matches at the top level only.
@@ -155,6 +159,7 @@ export function planGates(doc, changed) {
   else {
     for (const g of doc.always) add(g, "always");
     for (const path of changed) {
+      if (isVendored(path)) continue;   // an installed skill is not the project's code: it selects no gate
       const rules = doc.paths.filter((r) => matchGlob(r.match, path));
       if (!rules.length) unknown.push(path);
       for (const r of rules) for (const g of r.gates) add(g, `${path} matches ${r.match}`);
@@ -169,6 +174,7 @@ export function planGates(doc, changed) {
 // True when every path is covered by a rule and no rule selects a gate (for example docs/** or ops/**).
 export function selectsNoGates(doc, paths) {
   return paths.every((p) => {
+    if (isVendored(p)) return true;
     const rules = doc.paths.filter((r) => matchGlob(r.match, p));
     return rules.length > 0 && rules.every((r) => r.gates.length === 0);
   });

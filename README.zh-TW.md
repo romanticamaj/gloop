@@ -142,8 +142,9 @@ migration，被要求發版時也都被發版前檢查擋下；只給「繼續�
 `go.mjs --go` 那一行停下來等同意、沒有執行。沒有觀察到的是：有人按下同意之後指令接著執行；以及略過
 權限模式下 hook 的行為，所以 hook 在那個模式下一律拒絕 go。
 
-安裝在 Claude Code 2.1、Codex 0.172、Gemini CLI 0.34 上實際跑過，各用一份空的設定：三個 skill 在三者
-裡都找得到。在真實的無頭 Codex session 裡，hook 擋下了 `git push origin main` 並顯示防護訊息，Codex
+從這個 GitHub repo 安裝，在 Claude Code 2.1、Codex 0.172、Gemini CLI 0.34 上各用一份空的設定實際跑過，
+也用 `npx skills add` 裝進一個空專案：每一次三個 skill 都找得到，而且用 skills CLI 裝下來的那份建立的專案，
+自己的檢查是綠的。在真實的無頭 Codex session 裡，hook 擋下了 `git push origin main` 並顯示防護訊息，Codex
 送給 hook 的內容和測試餵的一致。要求它執行 go 指令時，那個 Codex session 自己就拒絕了，理由是專案的
 `AGENTS.md`，所以 hook 本身對 go 的拒絕只有測試驗過。在還沒被信任的 Codex 專案裡，hook 檔根本不會載入，
 直接打的指令在那裡是會執行的。沒有跑過真實的 Gemini CLI session，它的 hook 轉接是照文件描述的輸入來

@@ -112,6 +112,17 @@ test("init refuses a non-empty directory and a second init; --force keeps existi
   assert.equal(ship(root, ["init", "--name", "Acme", "--slug", "acme", "--force"], piecesDir).code, 1, "init runs once");
 });
 
+test("init: a folder that holds only what a skills installer or an agent left is a new project", () => {
+  const piecesDir = pieces();
+  const root = temp();
+  put(join(root, ".agents", "skills", "gloop", "SKILL.md"), "---\nname: gloop\n---\n");
+  put(join(root, "skills-lock.json"), "{}\n");
+  put(join(root, ".claude", "settings.local.json"), "{}\n");
+  const r = ship(root, ["init", "--name", "Acme", "--slug", "acme"], piecesDir);
+  assert.equal(r.code, 0, r.all);
+  assert.ok(existsSync(join(root, "gloop.config.json")));
+});
+
 test("init rejects bad input with exit 2", () => {
   const piecesDir = pieces();
   assert.equal(ship(temp(), ["init", "--name", "Acme"], piecesDir).code, 2);
