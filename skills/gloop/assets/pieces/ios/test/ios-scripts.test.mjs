@@ -428,6 +428,15 @@ test("device.sh in a git worktree: whether a real device may be used is read fro
   let r = p.run(inTree, ["pick"]);
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /not switched on for this machine/);
+  // Pointing git at another repository (whose folder says "auto") changes nothing.
+  mkdirSync(join(p.root, "other"));
+  spawnSync("git", ["init", "-q"], { cwd: join(p.root, "other") });
+  writeFileSync(join(p.root, "other/gloop.local.json"), JSON.stringify(LOCAL));
+  for (const env of [{ GIT_DIR: join(p.root, "other/.git") }, { GIT_COMMON_DIR: join(p.root, "other/.git") }, { GIT_DIR: join(p.root, "other/.git"), GIT_WORK_TREE: join(p.root, "other") }]) {
+    r = p.run(inTree, ["pick"], env);
+    assert.equal(r.status, 1, JSON.stringify(env));
+    assert.match(r.stderr, /not switched on for this machine/);
+  }
   // And the other way round: the owner's "auto" in the main checkout counts in the worktree.
   writeFileSync(join(p.root, "gloop.local.json"), JSON.stringify(LOCAL));
   writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ iosDevice: "off" }));

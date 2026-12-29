@@ -27,11 +27,17 @@ sy_local() { sy_json "$(sy_local_file)" "${1}" "${2:-}"; }
 # A key that is the owner's decision (whether tests may put a build on a real device, and over which app) is
 # read from the main checkout's machine file only: that is the file the guard keeps an agent from changing, and
 # a file of that name written into a worktree does not count.
+sy_git_here() {
+  env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_NAMESPACE -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM git -C "${SY_ROOT}" "$@"
+}
 sy_owner_local() {
+  # git is asked about this folder and nothing else: variables that point it at another repository are dropped.
   local common prefix
-  common="$(git -C "${SY_ROOT}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-  prefix="$(git -C "${SY_ROOT}" rev-parse --show-prefix 2>/dev/null || true)"
-  if [ -n "${common}" ]; then sy_json "$(dirname "${common}")/${prefix}gloop.local.json" "${1}" "${2:-}"; else sy_json "${SY_ROOT}/gloop.local.json" "${1}" "${2:-}"; fi
+  common="$(sy_git_here rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  prefix="$(sy_git_here rev-parse --show-prefix 2>/dev/null || true)"
+  if [ -n "${common}" ]; then sy_json "$(dirname "${common}")/${prefix}gloop.local.json" "${1}" "${2:-}"
+  elif [ -e "${SY_ROOT}/.git" ]; then printf '%s' "${2:-}"   # a checkout git cannot read: nothing is switched on
+  else sy_json "${SY_ROOT}/gloop.local.json" "${1}" "${2:-}"; fi
 }
 sy_config() { sy_json "${SY_ROOT}/gloop.config.json" "${1}" "${2:-}"; }
 sy_die() { echo "error: ${1}" >&2; exit "${2:-1}"; }

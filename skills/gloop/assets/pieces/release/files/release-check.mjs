@@ -106,9 +106,9 @@ export function collect(root, { target, ref = "HEAD", base = null, hotfix = fals
   let stamp;
   const stampScript = join(root, "tools", "gloop", "stamp.mjs");
   if (!existsSync(stampScript)) stamp = { error: "tools/gloop/stamp.mjs is missing" };
-  else if (!plan.gates.length) stamp = { ok: true, missing: [] };
+  else if (!plan.gates.length && !plan.probed?.length) stamp = { ok: true, missing: [] };
   else {
-    const r = spawnSync(process.execPath, [stampScript, "verify", "--ref", head, "--json", "--need", ...plan.gates], { cwd: root, encoding: "utf8" });
+    const r = spawnSync(process.execPath, [stampScript, "verify", "--ref", head, "--json", "--need", ...plan.gates, ...(plan.probed?.length ? ["--when-ran", ...plan.probed] : [])], { cwd: root, encoding: "utf8" });
     try { const j = JSON.parse(r.stdout); stamp = { ok: r.status === 0 && j.ok === true, missing: j.missing || [], carried: !!(j.stamp && j.stamp.carried) }; }
     catch { stamp = { ok: false, missing: plan.gates, detail: (r.stderr || r.stdout || "").trim().split("\n").at(-1) }; }
   }

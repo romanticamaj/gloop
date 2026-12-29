@@ -19,11 +19,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { changeBase, fail, git, loadGates, mainRoot, parseArgs, planGates, repoRoot, selectsNoGates, treeHash, treeOfRef, tryGit } from "./lib.mjs";
 
-const USAGE = "usage: node tools/gloop/stamp.mjs verify [--ref <rev>] [--need <gate>… | --plan-base <ref>] [--json]\n       node tools/gloop/stamp.mjs tree [--ref <rev>]";
-const args = parseArgs(process.argv.slice(2), { "--ref": "value", "--need": "list", "--plan-base": "value", "--json": "bool" }, USAGE);
+const USAGE = "usage: node tools/gloop/stamp.mjs verify [--ref <rev>] [--need <gate>… [--when-ran <gate>…] | --plan-base <ref>] [--json]\n       node tools/gloop/stamp.mjs tree [--ref <rev>]";
+const args = parseArgs(process.argv.slice(2), { "--ref": "value", "--need": "list", "--when-ran": "list", "--plan-base": "value", "--json": "bool" }, USAGE);
 const [command, ...extra] = args._;
 if (!["verify", "tree"].includes(command) || extra.length) fail(USAGE);
 if (args.need && args.planBase) fail(`use --need or --plan-base, not both\n${USAGE}`);
+if (args.whenRan && !args.need) fail(`--when-ran goes with --need\n${USAGE}`);
 
 const root = repoRoot();
 const isCommit = (ref) => tryGit(["rev-parse", "--verify", "-q", `${ref}^{commit}`], { cwd: root }).ok;
@@ -38,6 +39,9 @@ if (args.need) {
   args.need = [...new Set(args.need.flatMap((g) => g.split(",")).map((g) => g.trim()).filter(Boolean))];
   for (const g of args.need) if (!doc.gates[g]) fail(`gate ${g} is not defined in gates.json`);
   need = args.need;
+  // --when-ran: gates with a probe that the caller's plan selects. Not needed, but red if their newest run was.
+  probed = [...new Set((args.whenRan || []).flatMap((g) => g.split(",")).map((g) => g.trim()).filter(Boolean))];
+  for (const g of probed) if (!doc.gates[g] || !doc.gates[g].when) fail(`--when-ran ${g}: not a gate with a \`when\` probe in gates.json`);
 } else if (args.planBase) {
   if (!isCommit(args.planBase)) fail(`--plan-base ${args.planBase} is not a commit`);
   // Measured from where this commit left <ref>, as check.mjs --changed --base does.
@@ -74,15 +78,18 @@ const gateFree = (stamp) => {
 };
 // A gate with a probe that ran: its newest result on this tree or on one that is the same for the gates. Red
 // there is red here, whichever stamp would otherwise cover the tree; a docs commit does not clear it.
+// A gate with a probe that --need names is watched the same way: an older green on a tree that differs by docs
+// does not stand in for a newer red.
+const watch = [...new Set([...probed, ...need.filter((g) => doc.gates[g].when)])];
 const newest = {};
-for (const s of [exact && exact.tree === tree ? exact : null, ...others.filter((o) => probed.some((g) => o.gates[g]))]) {
+for (const s of [exact && exact.tree === tree ? exact : null, ...others.filter((o) => watch.some((g) => o.gates[g]))]) {
   if (!s || (s !== exact && !gateFree(s))) continue;
-  for (const g of probed) {
+  for (const g of watch) {
     const e = s.gates[g];
     if (e && typeof e.ok === "boolean" && (!newest[g] || String(e.at || "") > String(newest[g].at || ""))) newest[g] = e;
   }
 }
-const redNow = probed.filter((g) => newest[g] && newest[g].ok === false);
+const redNow = watch.filter((g) => newest[g] && newest[g].ok === false);
 let apart = [];
 if (exact && exact.tree === tree) {
   used = { tree, carried: false }; missing = covers(exact);

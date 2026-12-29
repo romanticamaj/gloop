@@ -295,6 +295,7 @@ test("a gate with a `when` probe: not there is absent (not red, not stamped, not
   rmSync(join(root, ".gloop/attached"));
   assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
   assert.equal(node(root, "stamp.mjs", ["verify"]).code, 0, "no phone: nothing is asked of it");
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "unit", "--when-ran", "phone"]).code, 0, "nor by a caller whose plan selects it");
   put(root, ".gloop/attached", "");
   assert.equal(node(root, "check.mjs", ["--all"]).code, 1);
   r = node(root, "stamp.mjs", ["verify"]);
@@ -309,6 +310,15 @@ test("a gate with a `when` probe: not there is absent (not red, not stamped, not
   r = node(root, "stamp.mjs", ["verify", "--json"]);
   assert.equal(r.code, 1, r.out);
   assert.deepEqual(JSON.parse(r.out).missing, ["phone"]);
+  // The same for a caller that names its gates: asked for by name, or passed as a gate its plan selects.
+  r = node(root, "stamp.mjs", ["verify", "--json", "--need", "unit", "--when-ran", "phone"]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(JSON.parse(r.out).missing, ["phone"]);
+  r = node(root, "stamp.mjs", ["verify", "--json", "--need", "unit", "phone"]);
+  assert.equal(r.code, 1);
+  assert.ok(JSON.parse(r.out).missing.includes("phone"));
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "unit"]).code, 0, "a caller that does not look at the phone gate");
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "unit", "--when-ran", "unit"]).code, 2, "--when-ran takes gates with a probe");
   rmSync(join(root, "docs/note.md"));
   put(root, ".gloop/attached", ""); put(root, ".gloop/fixed", "");
   assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
@@ -332,4 +342,18 @@ test("a gate with a `when` probe: not there is absent (not red, not stamped, not
   assert.match(node(root, "check.mjs", ["--plan"]).err, /gate unit: when must be a command/);
   setGates(root, { unit: { cmd: "true", when: "true", last: true } });
   assert.match(node(root, "check.mjs", ["--plan"]).err, /gate unit: a last gate has no when/);
+});
+
+test("a probed gate named with --need: an older green on a tree that differs by docs does not stand in for a newer red", () => {
+  const root = project();
+  setGates(root, { unit: { cmd: "true" }, phone: { cmd: "test ! -f docs/note.md", when: "true", level: "device" } });
+  assert.equal(node(root, "check.mjs", ["--all"]).code, 0);
+  assert.equal(node(root, "stamp.mjs", ["verify", "--need", "unit", "phone"]).code, 0);
+  put(root, "docs/note.md", "a note\n");   // a tree that differs by docs only; the phone gate is red on it
+  assert.equal(node(root, "check.mjs", ["--gate", "phone"]).code, 1);
+  for (const extra of [["--need", "unit", "phone"], ["--need", "unit", "--when-ran", "phone"], []]) {
+    const r = node(root, "stamp.mjs", ["verify", "--json", ...extra]);
+    assert.equal(r.code, 1, extra.join(" "));
+    assert.deepEqual(JSON.parse(r.out).missing, ["phone"], extra.join(" "));
+  }
 });

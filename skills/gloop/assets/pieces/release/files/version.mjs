@@ -117,7 +117,7 @@ function tag(root, o) {
   const green = [...new Set(readStamps(root).filter((s) => s.tree === tree).flatMap(greenGates))];
   if (o.gates === "full") {
     // full for a target = every gate that covers it (release-plan's rule), read from the tree being tagged
-    const missing = targetGates(gatesJson, trackedPaths(root, commit), o.target, rel).gates.filter((g) => !green.includes(g));
+    const missing = targetGates(gatesJson, trackedPaths(root, commit), o.target, rel).gates.filter((g) => !gatesJson.gates[g]?.when && !green.includes(g));
     if (missing.length) { console.error(`cannot record "full green" for ${o.target}: the stamp for tree ${short(tree)} lacks ${missing.join(", ")}`); return 1; }
   }
   if (o.gates === "changes") {

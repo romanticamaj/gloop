@@ -1249,3 +1249,25 @@ test("version tag: `changes green` is written only when the stamp shows every ga
   stamp(root, ["meta", "web-unit"]);
   assert.equal(tool(root, "version.mjs", "tag", "--target", "web", "--gates", "changes", "--base", prev).code, 0);
 });
+
+test("release-check: a gate for a real device is not needed for a release, and a red run of it stops the release", (t) => {
+  const root = project(t);
+  const gates = JSON.parse(JSON.stringify(GATES));
+  gates.gates["ios-ui-device"] = { cmd: "true", level: "device", when: "false" };
+  gates.paths.find((p) => p.match === "apps/ios/**").gates.push("ios-ui-device");
+  commit(root, "feat(ios): a screen\n\nFeature: screen", { "gates.json": JSON.stringify(gates, null, 2), "apps/ios/App/A.swift": "// a\n", "apps/ios/AppTests/ATests.swift": "// test\n" });
+  const stampCheck = () => { const r = tool(root, "release-check.mjs", "--target", "ios", "--json"); return JSON.parse(r.out).checks.find((c) => c.id === "stamp"); };
+  const plan = tool(root, "release-plan.mjs", "--target", "ios");
+  assert.match(plan.out, /Gates required \(\d+\): (?!.*ios-ui-device).*ios-ui\b/);
+  assert.match(plan.out, /Not required, run when what they test on is there \(1\): ios-ui-device; a red run of one stops the release/);
+  const tree = stamp(root);   // every gate but the device one: no phone was attached
+  assert.equal(stampCheck().ok, true, "the release does not wait for a phone");
+  const file = join(root, ".gloop/stamps", `${tree}.json`);
+  const body = JSON.parse(readFileSync(file, "utf8"));
+  body.gates["ios-ui-device"] = { ok: false, at: new Date().toISOString() };
+  write(root, `.gloop/stamps/${tree}.json`, JSON.stringify(body));
+  assert.equal(stampCheck().ok, false, "it ran on this tree and was red");
+  body.gates["ios-ui-device"] = { ok: true, seconds: 1, at: new Date().toISOString() };
+  write(root, `.gloop/stamps/${tree}.json`, JSON.stringify(body));
+  assert.equal(stampCheck().ok, true);
+});

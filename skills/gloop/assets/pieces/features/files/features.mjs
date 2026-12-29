@@ -393,7 +393,8 @@ export function gateView(root, ref, base, tests) {
     if (!t.file) { itemGates[t.id] = []; continue; }
     const plan = CORE.planGates(doc, [t.file]);
     // A file no path rule knows selects every gate; `always` gates are in the fast set already.
-    itemGates[t.id] = plan.unknown.length ? order : plan.gates.map((g) => g.name).filter((g) => !doc.always.includes(g));
+    // A gate with a `when` probe (a real device that may not be attached) is never what an item waits for.
+    itemGates[t.id] = (plan.unknown.length ? order : plan.gates.map((g) => g.name).filter((g) => !doc.always.includes(g))).filter((g) => !doc.gates[g].when);
   }
   // Everything that needs no simulator or emulator (levels fast and heavy) is run in the build phase.
   const review = sorted([...all.need.filter((g) => doc.gates[g] && doc.gates[g].level !== 'device'), ...Object.values(itemGates).flat()]);

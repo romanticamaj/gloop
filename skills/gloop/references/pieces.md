@@ -156,8 +156,9 @@ All scripts reject unknown flags with exit 2. A gate or script that cannot find 
 - `"when": "<command>"` is a probe for a gate that tests on something that may not be there (the real phone
   of `ios-ui-device` / `android-ui-device`). It runs first and must answer in seconds: exit 0, the gate
   runs; exit 1, the gate is `absent` with the probe's last line as the reason (not red, not green, not
-  stamped); any other exit is a broken probe and red. `stamp.mjs verify` needs such a gate only when
-  `--need` names it.
+  stamped); any other exit is a broken probe and red. `stamp.mjs verify` needs such a gate green only when
+  `--need` names it. A red run is remembered for the tree (and for one that differs by gate-free paths), so
+  it blocks until the gate is green again; release and feature checks pass such gates as `--when-ran`.
 - `"last": true` marks a gate that judges what the other gates did (the `spec` piece's `spec-results`). It
   runs after every other gate of the run, whatever its level and its place in the file, and only when all of
   them are green; otherwise it is `not-run`. Its stamp entry lists the gate runs of that one run (`judged`),

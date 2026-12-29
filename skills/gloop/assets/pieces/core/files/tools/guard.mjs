@@ -1366,7 +1366,8 @@ function main() {
   // In a git worktree the machine file that counts is the main checkout's (the worktree links to it, and the
   // scripts read the owner's keys from there): it is protected from here as well.
   {
-    const r = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix"], { encoding: "utf8" });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|COMMON_DIR|WORK_TREE|INDEX_FILE|NAMESPACE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)$/.test(k)));
+    const r = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix"], { encoding: "utf8", env });
     const [common, prefix = ""] = r.status === 0 ? r.stdout.split("\n") : [];
     if (common && isAbsolute(common)) policyFiles[join(dirname(common), prefix, "gloop.local.json")] = localPolicy;
   }

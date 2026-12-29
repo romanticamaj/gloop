@@ -120,7 +120,10 @@ export function planFromGit(root, { target, ref = "HEAD", base = null, now = tod
   const files = b ? mine(diffFiles(root, b.commit, head, rel) ?? []) : [];
   const directFiles = greenAncestor ? mine(diffFiles(root, greenAncestor.commit, head, rel)) : null;
   const s = suggest({ base: b, files, directFiles, greenAncestor, lastFullGreen, today: now, gatesJson, rel, full: targetGates(gatesJson, trackedPaths(root, head), target, rel) });
-  return { target, head, base: b, ...s, files: files.map((f) => f.path) };
+  // A gate with a `when` probe (a real device that may not be attached) is not required for a release. It is
+  // listed apart: release-check asks the stamp whether its newest run was red.
+  const probed = (g) => Boolean(gatesJson?.gates?.[g]?.when);
+  return { target, head, base: b, ...s, gates: s.gates.filter((g) => !probed(g)), probed: s.gates.filter(probed), files: files.map((f) => f.path) };
 }
 
 /** The command that runs exactly the gates the plan lists (never `--changed`, which would select by every changed
@@ -134,6 +137,7 @@ export function render(plan) {
   const out = [`Release plan for ${plan.target} at ${short(plan.head)}: scope ${plan.level}`];
   for (const r of plan.reasons) out.push(`  - ${r}`);
   out.push(`Gates required (${plan.gates.length}): ${plan.gates.join(", ") || "(none)"}`);
+  if (plan.probed?.length) out.push(`Not required, run when what they test on is there (${plan.probed.length}): ${plan.probed.join(", ")}; a red run of one stops the release`);
   out.push(`Run: ${runCommand(plan)}`);
   out.push("Then: node tools/gloop/release-check.mjs --target " + plan.target);
   return out.join("\n");

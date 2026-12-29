@@ -538,6 +538,15 @@ test("device.sh in a git worktree: whether a real device may be used is read fro
   let r = p.run(inTree, ["pick"]);
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /not switched on for this machine/);
+  // Pointing git at another repository (whose folder says "auto") changes nothing.
+  mkdirSync(join(p.root, "other"));
+  spawnSync("git", ["init", "-q"], { cwd: join(p.root, "other") });
+  writeFileSync(join(p.root, "other/gloop.local.json"), JSON.stringify(BASE_LOCAL));
+  for (const env of [{ GIT_DIR: join(p.root, "other/.git") }, { GIT_COMMON_DIR: join(p.root, "other/.git") }, { GIT_DIR: join(p.root, "other/.git"), GIT_WORK_TREE: join(p.root, "other") }]) {
+    r = p.run(inTree, ["pick"], env);
+    assert.equal(r.status, 1, JSON.stringify(env));
+    assert.match(r.stderr, /not switched on for this machine/);
+  }
   writeFileSync(join(p.root, "gloop.local.json"), JSON.stringify(BASE_LOCAL));
   writeFileSync(join(p.root, "wt/gloop.local.json"), JSON.stringify({ androidDevice: "off" }));
   r = p.run(inTree, ["pick"]);
