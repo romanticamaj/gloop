@@ -34,6 +34,8 @@ test("a redirection glued to a word, or standing between the program and its sub
     "git >>| log push origin main", "wrangler >>| log deploy", "wrangler >&| log deploy", 'wrangler >"|" deploy', "wrangler >'&' deploy", 'ssh host <<< "wrangler deploy"', "xargs wrangler <<< deploy"]) blocked(c);
   // `>!` is read one way by zsh and another by bash: refused whatever follows.
   for (const c of ["wrangler >! log deploy", "wrangler >! deploy", "git >! push origin main", "cat >! .env", "echo x >&! notes.txt", "echo x >>! notes.txt", "echo x >!notes.txt"]) { const r = hook(c); assert.equal(r.code, 2, `expected a block: ${c}`); assert.match(r.err, /cannot be read/); }
+  for (const c of ["xargs -I{} wrangler deploy <<< --dry-run", "xargs wrangler <<EOF\ndeploy\nEOF", "xargs -I{} git push origin {} <<< main"]) blocked(c);
+  for (const c of ["xargs -I{} echo {} <<< hello", "xargs -n1 echo <<EOF\na\nb\nEOF"]) passes(c);
   for (const c of ['echo "a >! b"', "echo done > out.txt", 'echo x >"my file.txt"', "sort < 'in put.txt' > out.txt", 'ssh host <<< "uptime"', "xargs echo <<< hello"]) passes(c);
   for (const c of ["npm test &> out.log", "npm test&>out.log", "echo hi >| notes.txt", 'bash <<< "echo hello"', "npm run build 2>&1 | tee build.log", "sleep 1 & wait"]) passes(c);
   for (const c of ["npm test>out.log 2>&1", "echo hi>notes.txt", "git log --oneline>/tmp/l.txt", "cat<README.md", "git push origin feature/x>log", "npm >log test", "git >log status", "npm test>&2", 'node -e "a=>b"']) passes(c);
@@ -45,7 +47,8 @@ test("the files the gate depends on are not written through a glued redirection,
     "dd if=/dev/null of=tools/gloop/guard.mjs", "dd if=/dev/null of=docs/decisions.md", "cp -t tools/gloop /tmp/guard.mjs", "cp --target-directory=tools/gloop /tmp/go.mjs", "mv -t .claude /tmp/settings.json", "cp -t docs /tmp/decisions.md",
     "rm .codex/hooks.json", "mv .gemini /tmp/x", "echo x>.gemini/settings.json", "echo x >| tools/gloop/guard.mjs", "echo x >|tools/gloop/guard.mjs", 'bash <<< "echo x > tools/gloop/guard.mjs"',
     "mv -t /tmp tools/gloop", "mv -t /tmp .claude", "mv -t /tmp docs"]) stopped(c);
-  for (const c of ['bash <<< "cat .env"', "<<<x cat .env", "cp -- -t .env /tmp", "cp -St .env /tmp/x", "<<<x tee tools/gloop/guard.mjs", "mv -- -t tools/gloop /tmp", "echo x >>| tools/gloop/guard.mjs", "xargs cat <<< .env", "xargs rm <<< tools/gloop/guard.mjs", 'ssh host <<< "cat .env"', "cp -S -- -t .env /tmp", "echo x >&! tools/gloop/guard.mjs", 'echo x >"tools/gloop/guard.mjs"', "echo x >>'docs/decisions.md'"]) assert.equal(hook(c).code, 2, `expected a block: ${c}`);
+  for (const c of ['bash <<< "cat .env"', "<<<x cat .env", "cp -- -t .env /tmp", "cp -St .env /tmp/x", "<<<x tee tools/gloop/guard.mjs", "mv -- -t tools/gloop /tmp", "echo x >>| tools/gloop/guard.mjs", "xargs cat <<< .env", "xargs rm <<< tools/gloop/guard.mjs", "xargs -I{} cp {} /tmp <<< .env", "xargs -I % cat % <<< .env", "xargs -I{} rm {} <<< tools/gloop/guard.mjs", "xargs cat <<EOF\n.env\nEOF",
+    "cp -t tools/gloop /tmp/guard.mjs -- -t /tmp/y", "cp -t /tmp/y x -t tools/gloop /tmp/guard.mjs", 'ssh host <<< "cat .env"', "cp -S -- -t .env /tmp", "echo x >&! tools/gloop/guard.mjs", 'echo x >"tools/gloop/guard.mjs"', "echo x >>'docs/decisions.md'"]) assert.equal(hook(c).code, 2, `expected a block: ${c}`);
   // The folder a file is moved into may hold the whole project (`..`, the temp folder): it is where the file goes, not what is moved.
   for (const c of ["mv -t /tmp notes.txt", "mv -t .. notes.txt", "mv --target-directory=.. notes.txt", "mv notes.txt .."]) passes(c);
   for (const c of ["mv -t .. tools/gloop", "mv -v -t /tmp tools", "mv -- -t tools /tmp"]) stopped(c);

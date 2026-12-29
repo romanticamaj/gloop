@@ -792,11 +792,12 @@ function remoteDatabase(prog, args, localHosts, env = {}) {
   return null;
 }
 // `cp -t <dir> a b`, `mv --target-directory=<dir> a`: the folder is named first and every other word is a source.
-// It is a guess (`--` and options that take a value are not followed), so callers use it only to judge more words, never fewer.
-function targetDir(args) {
-  let dir = null;
-  args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) dir = m[1]; else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) dir = args[k + 1]; else if (/^-t.+/.test(a)) dir = a.slice(2); });
-  return dir;
+// Every word that could be that folder is returned (`--` and options that take a value are not followed), so
+// callers use the list only to judge more words and more places, never fewer.
+function targetDirs(args) {
+  const out = [];
+  args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) out.push(m[1]); else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) out.push(args[k + 1]); else if (/^-t.+/.test(a)) out.push(a.slice(2)); });
+  return [...new Set(out)];
 }
 // The one spelling where the folder is certain: the option is the first word after the program (`mv -t <dir> a b`).
 function sureTargetDir(args) {
@@ -809,7 +810,7 @@ function credentialRead(prog, args, slug) {
   if (!READERS.has(prog)) return null;
   const own = slug ? new RegExp(`(^|/)\\.${slug.replace(/[^a-z0-9-]/g, "")}/`) : null;
   let files = args.filter((a) => !a.startsWith("-"));
-  if (prog === "cp" && !targetDir(args)) files = files.slice(0, -1);   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
+  if (prog === "cp" && !targetDirs(args).length) files = files.slice(0, -1);   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
   const hit = files.find((a) => CREDENTIAL.test(a) || (own && own.test(a)));
   return hit ? `reads the credential file ${hit}` : null;
 }
@@ -1020,7 +1021,20 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       continue;
     }   // NAME=value alone: remembered for the rest of the line
     const { prog, args } = p;
-    if (p.via.includes("xargs")) for (const h of hereStrings) args.push(...words(h));   // xargs turns its input into arguments
+    // xargs turns its input into arguments. A here-string or here-document it is fed is judged as further readings
+    // of the line (the words appended; with -I, -J or --replace also each word put where the mark stands), on top
+    // of the line as written, so the input can add a reason to block and never take one away.
+    if (p.via.includes("xargs")) {
+      const fed = [...hereStrings, ...docs.map((d) => d.body)].flatMap((h) => words(h));
+      if (fed.length) {
+        const quoted = (x) => `'${x.replace(/'/g, "'\\''")}'`;
+        const k = wr.findIndex((x) => /^(?:-[IJ]|--replace(?:=|$))/.test(x));
+        const mark = k < 0 ? null : /^-[IJ]./.test(wr[k]) ? wr[k].slice(2) : wr[k].startsWith("--replace=") ? wr[k].slice(10) : wr[k] === "--replace" ? "{}" : wr[k + 1] || "{}";
+        const readings = [[...wr, ...fed]];
+        if (mark) for (const h of fed) readings.push(wr.map((x, n) => (n === k || (n === k + 1 && x === mark) ? x : x.split(mark).join(h))));
+        for (const r of readings) { const v = verdict(r.map(quoted).join(" "), patterns, ctx, depth + 1, { ...st }); if (v.block) return v; }
+      }
+    }
     if (["export", "declare", "typeset", "readonly", "local"].includes(prog)) for (const x of args) if (ASSIGN.test(x)) setEnv(x);
     if ([...(p.assigns || []), ...(["export", "declare", "typeset", "readonly", "local", "env"].includes(prog) ? args : [])].some((x) => /^GLOOP_GO_(ID|KEY)=/.test(x))) return block(seg, "sets GLOOP_GO_ID or GLOOP_GO_KEY by hand. Only go.mjs sets them, for the one command it starts", "unreadable");
     let fedBy = "";
@@ -1109,11 +1123,12 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       // `dd of=<file>` names what it writes inside a word; `cp -t <dir> …` names the folder before the files.
       const ofs = prog === "dd" ? args.map((a) => /^of=(.+)$/s.exec(a)).filter(Boolean).map((m) => m[1]) : [];
       if (!hit) hit = ofs.find((x) => prot(x) || above(x));
-      const intoDir = ["cp", "mv", "ln", "install"].includes(prog) ? targetDir(args) : null;
+      const intoDirs = ["cp", "mv", "ln", "install"].includes(prog) ? targetDirs(args) : [];
+      const landsIn = (test) => { for (const dir of intoDirs) { const x = plain.filter((y) => y !== dir).map((src) => join(dir, basename(src.replace(/\/+$/, "")))).find(test); if (x) return x; } return null; };
       // What a mv takes away. With a target-folder option every word is judged, the folder too, unless the folder is certain.
       const sureDir = sureTargetDir(args);
-      const moved = sureDir ? plain.filter((x) => x !== sureDir) : intoDir ? plain : plain.slice(0, -1);
-      if (!hit && intoDir) hit = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
+      const moved = sureDir ? plain.filter((x) => x !== sureDir) : intoDirs.length ? plain : plain.slice(0, -1);
+      if (!hit) hit = landsIn((x) => prot(x) || above(x));
       if (!hit && ["rm", "rmdir", "chmod", "chown", "unlink"].includes(prog)) hit = plain.find(above);
       if (!hit && prog === "mv") hit = moved.find(above);
       if (!hit && !sureDir && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) {   // into a folder: the file lands under its own name
@@ -1129,7 +1144,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
         if (!d && prog === "mv") d = moved.find(isIt);
         if (!d && (inPlace || ["tee", "truncate"].includes(prog))) d = plain.find(exactly);
         if (!d) d = ofs.find(exactly);
-        if (!d && intoDir) d = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find(exactly);
+        if (!d) d = landsIn(exactly);
         if (!d && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) d = [plain[plain.length - 1], ...plain.slice(0, -1).map((src) => join(plain[plain.length - 1], basename(src.replace(/\/+$/, ""))))].find((x) => { const a = at(x); return Boolean(a) && sameFile(a, ctx.decisionsFile); });
         if (d) return decisionsBlock(d);
       }
