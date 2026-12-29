@@ -429,6 +429,8 @@ export function words(segment, bare = null) {
     const c = segment[i];
     if (quote) { if (c === quote) quote = null; else if (c === "\\" && quote === '"') cur += segment[i += 1] || ""; else cur += c; continue; }
     if (c === "#" && !has && cur === "") { while (i + 1 < segment.length && segment[i + 1] !== "\n") i += 1; continue; }   // a comment
+    // A redirection operator ends where quoting starts: in `>"|" x` the file is `|`, and `x` is an argument.
+    if ((c === "'" || c === '"' || c === "\\") && !has && /^(?:\d+|&)?[<>]+[&|!]?$/.test(cur)) { push(); cur = ""; first = null; }
     if (c === "'" || c === '"') { quote = c; has = true; if (first === null) first = true; continue; }
     if (c === "\\") { cur += segment[i += 1] || ""; has = true; if (first === null) first = true; continue; }
     if (/\s/.test(c)) { if (has || cur) push(); cur = ""; has = false; first = null; continue; }
@@ -443,7 +445,7 @@ export function words(segment, bare = null) {
   return out;
 }
 // A word that is a redirection, in bash's and zsh's spellings (`>|`, `>>|`, `>!`, `>&|`, `>>&`); [1] is its target when glued on.
-const REDIRECT = /^(?:\d+|&)?(?:<<<|<&|<>|<|>>?(?:&\||[|!&])?)(.*)$/s;
+const REDIRECT = /^(?:\d+|&)?(?:<<<|<&|<>|<|>>?(?:&[|!]|[|!&])?)(.*)$/s;
 // The words a program receives: redirections (`2>&1`, `> file`, `< file`, here-document markers) taken out.
 export function withoutRedirects(w, bare) {
   const out = [];
@@ -790,11 +792,17 @@ function remoteDatabase(prog, args, localHosts, env = {}) {
   return null;
 }
 // `cp -t <dir> a b`, `mv --target-directory=<dir> a`: the folder is named first and every other word is a source.
+// It is a guess (`--` and options that take a value are not followed), so callers use it only to judge more words, never fewer.
 function targetDir(args) {
   let dir = null;
-  const end = args.indexOf("--");
-  (end < 0 ? args : args.slice(0, end)).forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) dir = m[1]; else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) dir = args[k + 1]; else if (/^-t.+/.test(a)) dir = a.slice(2); });
+  args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) dir = m[1]; else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) dir = args[k + 1]; else if (/^-t.+/.test(a)) dir = a.slice(2); });
   return dir;
+}
+// The one spelling where the folder is certain: the option is the first word after the program (`mv -t <dir> a b`).
+function sureTargetDir(args) {
+  const a = args[0] || "";
+  const m = /^--target-directory=(.+)$/s.exec(a);
+  return m ? m[1] : (a === "-t" || a === "--target-directory") && args[1] ? args[1] : /^-t.+/.test(a) ? a.slice(2) : null;
 }
 const CREDENTIAL = /(^|\/)\.env(\.(?!example$|sample$|template$)[^/]*)?$|\.(p8|p12|pem|jks|keystore|mobileprovision)$|(^|\/)key\.properties$|service-account[^/]*\.json$|(^|\/)\.dev\.vars$|(^|\/)\.npmrc$|(^|\/)\.appstoreconnect\/|(^|\/)\.playstore\/|(^|\/)\.play\/.*\.json$/;
 function credentialRead(prog, args, slug) {
@@ -808,7 +816,7 @@ function credentialRead(prog, args, slug) {
 // Redirect targets of a segment: `> f`, `>> f`, `2> f`, `>| f`, `&> f`.
 function redirectTargets(w) {
   const out = [];
-  w.forEach((x, i) => { const m = x.match(/^(?:\d+|&)?(?:<>|>>?(?:&\||[|!])?)(.*)$/); if (m) out.push(m[1] && m[1] !== "&" ? m[1] : w[i + 1] || ""); });
+  w.forEach((x, i) => { const m = x.match(/^(?:\d+|&)?(?:<>|>>?(?:&[|!]|[|!])?)(.*)$/); if (m) out.push(m[1] && m[1] !== "&" ? m[1] : w[i + 1] || ""); });
   return out.filter(Boolean);
 }
 
@@ -995,8 +1003,10 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       if (hit) return protectedBlock(hit);
     }
     // The program is read from the words it receives: a redirection may stand anywhere (`tool >log deploy`).
+    // zsh reads `>! file` as one operator and its file; bash reads `!` as the file and the next word as an argument.
+    if (w.some((x, k) => bare[k] && /^(?:\d+|&)?>>?&?!/.test(x))) return block(seg, "cannot be read: it uses the redirection `>!`, which zsh and bash read differently, so the guard cannot tell which word is the file. Write `>` or `>|`", "unreadable");
     const wr = withoutRedirects(w, bare);
-    // A here-string is the text a shell is given to run: kept aside for the shell reader below.
+    // A here-string is the text a shell is given to run: kept aside for the readers below (a shell, ssh, xargs).
     const hereStrings = [];
     w.forEach((x, k) => { const m = bare[k] ? x.match(/^\d*<<<(.*)$/s) : null; if (m && (m[1] || w[k + 1])) hereStrings.push(m[1] || w[k + 1]); });
     // A file handed over on standard input (`cat < .env`, `cat<.env`, `$(<.env)`) is read like one named as an argument.
@@ -1010,6 +1020,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       continue;
     }   // NAME=value alone: remembered for the rest of the line
     const { prog, args } = p;
+    if (p.via.includes("xargs")) for (const h of hereStrings) args.push(...words(h));   // xargs turns its input into arguments
     if (["export", "declare", "typeset", "readonly", "local"].includes(prog)) for (const x of args) if (ASSIGN.test(x)) setEnv(x);
     if ([...(p.assigns || []), ...(["export", "declare", "typeset", "readonly", "local", "env"].includes(prog) ? args : [])].some((x) => /^GLOOP_GO_(ID|KEY)=/.test(x))) return block(seg, "sets GLOOP_GO_ID or GLOOP_GO_KEY by hand. Only go.mjs sets them, for the one command it starts", "unreadable");
     let fedBy = "";
@@ -1099,11 +1110,13 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       const ofs = prog === "dd" ? args.map((a) => /^of=(.+)$/s.exec(a)).filter(Boolean).map((m) => m[1]) : [];
       if (!hit) hit = ofs.find((x) => prot(x) || above(x));
       const intoDir = ["cp", "mv", "ln", "install"].includes(prog) ? targetDir(args) : null;
-      const moved = intoDir ? plain : plain.slice(0, -1);   // what a mv takes away; with a target-folder option every word is judged, the folder too
+      // What a mv takes away. With a target-folder option every word is judged, the folder too, unless the folder is certain.
+      const sureDir = sureTargetDir(args);
+      const moved = sureDir ? plain.filter((x) => x !== sureDir) : intoDir ? plain : plain.slice(0, -1);
       if (!hit && intoDir) hit = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
       if (!hit && ["rm", "rmdir", "chmod", "chown", "unlink"].includes(prog)) hit = plain.find(above);
       if (!hit && prog === "mv") hit = moved.find(above);
-      if (!hit && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) {   // into a folder: the file lands under its own name
+      if (!hit && !sureDir && ["cp", "mv", "ln", "install"].includes(prog) && plain.length >= 2) {   // into a folder: the file lands under its own name
         const into = plain[plain.length - 1];
         hit = plain.slice(0, -1).map((src) => join(into, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
       }
@@ -1206,7 +1219,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       }
     } else if (prog === "eval") { const v = verdict(args.join(" "), patterns, ctx, depth + 1, st); if (v.block) return v; }
     else if (prog === "trap" && args[0] && !args[0].startsWith("-")) { const v = verdict(args[0], patterns, ctx, depth + 1, st); if (v.block) return v; }   // trap '<command>' EXIT
-    else if (prog === "ssh") { for (const a of [...args.filter((x) => /\s/.test(x)), ...docs.map((d) => d.body)]) { const v = verdict(a, patterns, ctx, depth + 1, { ...st, cwdKnown: false, branch: null }); if (v.block) return v; } }
+    else if (prog === "ssh") { for (const a of [...args.filter((x) => /\s/.test(x)), ...hereStrings, ...docs.map((d) => d.body)]) { const v = verdict(a, patterns, ctx, depth + 1, { ...st, cwdKnown: false, branch: null }); if (v.block) return v; } }
     else if (prog === "find") {
       for (let i = 0; i < args.length; i += 1) if (/^-(exec|execdir|ok|okdir)$/.test(args[i])) { const end = args.findIndex((a, k) => k > i && (a === ";" || a === "+")); const v = verdict(args.slice(i + 1, end < 0 ? undefined : end).map((a) => (/\s/.test(a) ? `'${a}'` : a)).join(" "), patterns, ctx, depth + 1, st); if (v.block) return v; }
     } else if (Object.hasOwn(INLINE, interpreter(prog))) {
