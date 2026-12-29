@@ -350,6 +350,7 @@ export function split(command) {
   let cur = "";
   let sep = "";
   let quote = null;
+  let opAt = -2;   // where the last unquoted, unescaped < or > stands: `\>|` and `">"&` are not redirections
   for (let i = 0; i < command.length; i += 1) {
     const c = command[i];
     if (quote) { cur += c; if (c === "\\" && quote === '"') cur += command[i += 1] || ""; else if (c === quote) quote = null; continue; }
@@ -366,14 +367,15 @@ export function split(command) {
       if (end < 0) { cur += command.slice(i); break; }
       cur += command.slice(i, end + 1); i = end; continue;
     }
-    const redirect = c === "&" && (command[i + 1] === ">" || command[i - 1] === ">" || command[i - 1] === "<");
-    const clobber = c === "|" && command[i - 1] === ">" && command[i + 1] !== "|";   // `>| file` writes the file; it is not a pipe
+    const redirect = c === "&" && (command[i + 1] === ">" || opAt === i - 1);
+    const clobber = c === "|" && command[i + 1] !== "|" && ((opAt === i - 1 && command[i - 1] === ">") || (opAt === i - 2 && command[i - 2] === ">" && command[i - 1] === "&"));   // `>| file` and zsh's `>>| file` write the file; they are not pipes
     if (c === ";" || c === "\n" || (c === "|" && !clobber) || (c === "&" && !redirect)) {
       out.push({ text: cur, sep });
       cur = ""; sep = c;
       if ((c === "|" || c === "&") && command[i + 1] === c) { sep = c + c; i += 1; }
       continue;
     }
+    if (c === ">" || c === "<") opAt = i;
     cur += c;
   }
   out.push({ text: cur, sep });
@@ -440,11 +442,13 @@ export function words(segment, bare = null) {
   if (has || cur) push();
   return out;
 }
+// A word that is a redirection, in bash's and zsh's spellings (`>|`, `>>|`, `>!`, `>&|`, `>>&`); [1] is its target when glued on.
+const REDIRECT = /^(?:\d+|&)?(?:<<<|<&|<>|<|>>?(?:&\||[|!&])?)(.*)$/s;
 // The words a program receives: redirections (`2>&1`, `> file`, `< file`, here-document markers) taken out.
 export function withoutRedirects(w, bare) {
   const out = [];
   for (let i = 0; i < w.length; i += 1) {
-    const m = bare[i] ? w[i].match(/^(?:\d+|&)?(?:<<<|>>|>\||>&|<&|<>|>|<)(.*)$/s) : null;
+    const m = bare[i] ? w[i].match(REDIRECT) : null;
     if (!m) { out.push(w[i]); continue; }
     if (m[1] === "") i += 1;   // the target is the next word
   }
@@ -788,7 +792,8 @@ function remoteDatabase(prog, args, localHosts, env = {}) {
 // `cp -t <dir> a b`, `mv --target-directory=<dir> a`: the folder is named first and every other word is a source.
 function targetDir(args) {
   let dir = null;
-  args.forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) dir = m[1]; else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) dir = args[k + 1]; else if (/^-t.+/.test(a)) dir = a.slice(2); });
+  const end = args.indexOf("--");
+  (end < 0 ? args : args.slice(0, end)).forEach((a, k) => { const m = /^--target-directory=(.+)$/s.exec(a); if (m) dir = m[1]; else if ((a === "--target-directory" || /^-[a-zA-Z]*t$/.test(a)) && args[k + 1]) dir = args[k + 1]; else if (/^-t.+/.test(a)) dir = a.slice(2); });
   return dir;
 }
 const CREDENTIAL = /(^|\/)\.env(\.(?!example$|sample$|template$)[^/]*)?$|\.(p8|p12|pem|jks|keystore|mobileprovision)$|(^|\/)key\.properties$|service-account[^/]*\.json$|(^|\/)\.dev\.vars$|(^|\/)\.npmrc$|(^|\/)\.appstoreconnect\/|(^|\/)\.playstore\/|(^|\/)\.play\/.*\.json$/;
@@ -796,14 +801,14 @@ function credentialRead(prog, args, slug) {
   if (!READERS.has(prog)) return null;
   const own = slug ? new RegExp(`(^|/)\\.${slug.replace(/[^a-z0-9-]/g, "")}/`) : null;
   let files = args.filter((a) => !a.startsWith("-"));
-  if (prog === "cp") { const into = targetDir(args); files = into ? files.filter((x) => x !== into) : files.slice(0, -1); }   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
+  if (prog === "cp" && !targetDir(args)) files = files.slice(0, -1);   // the last word is where the copy goes: `cp .env.example .env.local` reads the example
   const hit = files.find((a) => CREDENTIAL.test(a) || (own && own.test(a)));
   return hit ? `reads the credential file ${hit}` : null;
 }
 // Redirect targets of a segment: `> f`, `>> f`, `2> f`, `>| f`, `&> f`.
 function redirectTargets(w) {
   const out = [];
-  w.forEach((x, i) => { const m = x.match(/^(?:\d+|&)?(?:<>|>>?\|?)(.*)$/); if (m) out.push(m[1] && m[1] !== "&" ? m[1] : w[i + 1] || ""); });
+  w.forEach((x, i) => { const m = x.match(/^(?:\d+|&)?(?:<>|>>?(?:&\||[|!])?)(.*)$/); if (m) out.push(m[1] && m[1] !== "&" ? m[1] : w[i + 1] || ""); });
   return out.filter(Boolean);
 }
 
@@ -990,13 +995,10 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       if (hit) return protectedBlock(hit);
     }
     // The program is read from the words it receives: a redirection may stand anywhere (`tool >log deploy`).
-    // A here-string stays in: it is the text a shell is given to run, and the readers below look for it.
-    const wr = [];
-    for (let k = 0; k < w.length; k += 1) {
-      const m = bare[k] ? w[k].match(/^(?:\d+|&)?(?:<<<|>>|>\||>&|<&|<>|>|<)(.*)$/s) : null;
-      if (!m || /^\d*<<</.test(w[k])) { wr.push(w[k]); continue; }
-      if (m[1] === "") k += 1;   // the target is the next word
-    }
+    const wr = withoutRedirects(w, bare);
+    // A here-string is the text a shell is given to run: kept aside for the shell reader below.
+    const hereStrings = [];
+    w.forEach((x, k) => { const m = bare[k] ? x.match(/^\d*<<<(.*)$/s) : null; if (m && (m[1] || w[k + 1])) hereStrings.push(m[1] || w[k + 1]); });
     // A file handed over on standard input (`cat < .env`, `cat<.env`, `$(<.env)`) is read like one named as an argument.
     const inputs = [];
     w.forEach((x, k) => { const m = bare[k] ? x.match(/^\d*<>?(?![<&])(.*)$/s) : null; if (m && (m[1] || w[k + 1])) inputs.push(m[1] || w[k + 1]); });
@@ -1097,7 +1099,7 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
       const ofs = prog === "dd" ? args.map((a) => /^of=(.+)$/s.exec(a)).filter(Boolean).map((m) => m[1]) : [];
       if (!hit) hit = ofs.find((x) => prot(x) || above(x));
       const intoDir = ["cp", "mv", "ln", "install"].includes(prog) ? targetDir(args) : null;
-      const moved = intoDir ? plain.filter((x) => x !== intoDir) : plain.slice(0, -1);   // what a mv takes away
+      const moved = intoDir ? plain : plain.slice(0, -1);   // what a mv takes away; with a target-folder option every word is judged, the folder too
       if (!hit && intoDir) hit = plain.filter((x) => x !== intoDir).map((src) => join(intoDir, basename(src.replace(/\/+$/, "")))).find((x) => prot(x) || above(x));
       if (!hit && ["rm", "rmdir", "chmod", "chown", "unlink"].includes(prog)) hit = plain.find(above);
       if (!hit && prog === "mv") hit = moved.find(above);
@@ -1188,9 +1190,8 @@ export function verdict(command, patterns = [], ctx = {}, depth = 0, state = nul
     // and string literals in an inline interpreter.
     if (SHELLS.has(prog)) {
       const c = args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a) && !a.startsWith("--"));
-      const here = args.indexOf("<<<");
-      const script = args.some((a, k) => !a.startsWith("-") && a !== "<<<" && args[k - 1] !== "<<<");   // bash file.sh <<EOF: the body is the script's input
-      const inline = c >= 0 ? args[c + 1] : here >= 0 ? args[here + 1] : (args.find((a) => a.startsWith("<<<")) || "").slice(3) || (docs.length && !script ? docs.map((d) => d.body).join("\n") : null);
+      const script = args.some((a) => !a.startsWith("-"));   // bash file.sh <<EOF: the body is the script's input
+      const inline = c >= 0 ? args[c + 1] : hereStrings.length ? hereStrings.join("\n") : (docs.length && !script ? docs.map((d) => d.body).join("\n") : null);
       if (inline) { const v = verdict(inline, patterns, ctx, depth + 1, st); if (v.block) return v; }
       else if (parts[n].sep === "|" && !args.some((a) => !a.startsWith("-"))) {
         const prev = n > 0 ? program(words(parts[n - 1].text)) : null;
