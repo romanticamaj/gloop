@@ -1,0 +1,4 @@
+### Spec, test results and learnings (`docs/spec/`, `docs/learnings.md`)
+- A requirement is a spec item with an id (`AUTH-1`) in `docs/spec/`. Spec first, then the failing test, then the code: the acceptance item that proves an item lists its id under `spec`, and an item nothing proves is marked `(later)` or the check is red. [enforced: tools/gloop/spec.mjs]
+- A test counts when it ran. The last gate of every check (`spec-results`) reads what the runners reported: a named test that was skipped, filtered out or never picked up is red. [enforced: tools/gloop/spec.mjs]
+- Every fix adds an entry to `docs/learnings.md` (`node tools/gloop/spec.mjs learn …`): symptom, cause, the kind of mistake, the test, gate or rule that now stops that kind, and the spec item if the spec was silent or wrong. Otherwise the commit carries `No-Learning-Reason: <why>`. [enforced: tools/gloop/spec.mjs]

@@ -18,7 +18,9 @@ export const PHASES = ['plan', 'build', 'verify', 'fix', 'land', 'cleanup'];
 export const DEFAULT_LAYERS = ['unit', 'integration', 'contract', 'db', 'ui', 'e2e', 'manual'];
 const FEATURE_KEYS = ['schema', 'id', 'title', 'order', 'risk', 'dependsOn', 'surfaces', 'acceptance', 'ownerVerify', 'specRefs'];
 export const REQUEST_KINDS = ['release-web', 'release-ios', 'release-android', 'backend-deploy', 'setup', 'other'];
-const ACCEPTANCE_KEYS = ['id', 'text', 'test'];
+const ACCEPTANCE_KEYS = ['id', 'text', 'test', 'spec'];
+// A spec item id, as the spec piece reads them from docs/spec: AUTH-1, LIST-12a.
+export const SPEC_ID_RE = /^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+[a-z]?$/;
 // A stored status always goes stale (the reference project's did within weeks). These keys are refused by name.
 const STATUS_KEYS = ['status', 'state', 'done', 'passes', 'passed', 'verified', 'merged', 'complete', 'completed', 'progress'];
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -191,6 +193,7 @@ export function validateFeatures(root, loaded = loadFeatures(root), cfg = loadCo
       const t = parseTest(a.test);
       if (!t) errors.push(`${where}: "test" must be "<layer>: <file or test name>"`);
       else if (!layers.includes(t.layer)) errors.push(`${where}: test layer "${t.layer}" is not one of ${layers.join(', ')}`);
+      if (a.spec !== undefined && !(Array.isArray(a.spec) && a.spec.length && a.spec.every((s) => typeof s === 'string' && SPEC_ID_RE.test(s)))) errors.push(`${where}: "spec" must be a list of spec item ids such as ["AUTH-1"]`);
     }
     if (f.risk === 'high' && f.ownerVerify !== true) warnings.push(`${at}: risk is high but ownerVerify is not true; a high-risk feature gets the owner's look (features/README.md)`);
     if (f.acceptance.length > 5) warnings.push(`${at}: ${f.acceptance.length} acceptance items; more than 5 usually means two features (features/README.md, sizing)`);
@@ -979,7 +982,10 @@ function cmdAdd(ctx, id, o) {
   const acceptance = o.accept.map((raw) => {
     const parts = raw.split('|').map((s) => s.trim());
     if (parts.length < 3) throw new UsageError(`--accept "${raw}": expected "<item-id> | <layer>: <test> | <text>"`);
-    return { id: parts[0], text: parts.slice(2).join(' | '), test: parts[1] };
+    // A last part that holds only spec item ids (AUTH-1, AUTH-2) says which spec items this item proves.
+    const ids = parts.length > 3 ? parts[parts.length - 1].split(/[\s,]+/).filter(Boolean) : [];
+    const spec = ids.length && ids.every((s) => SPEC_ID_RE.test(s)) ? ids : null;
+    return { id: parts[0], text: parts.slice(2, spec ? -1 : undefined).join(' | '), test: parts[1], ...(spec ? { spec } : {}) };
   });
   // Without --order a new feature goes after everything that has one, so manifests added in the owner's
   // order are built in that order. Steps of 10 leave room to put one in between later.
@@ -1087,7 +1093,7 @@ write (run records, untracked):
 write (tracked; commit the change):
   owner-verify <id> --accepted|--needs-fix --words "<the owner's words>"
   add <id> --title <t> [--order <n>] [--risk low|normal|high] [--surface <s>]… [--depends <id>]…
-        --accept "<item-id> | <layer>: <test> | <text>"… [--owner-verify]
+        --accept "<item-id> | <layer>: <test> | <text>[ | <SPEC-1, SPEC-2>]"… [--owner-verify]
                                          without --order the feature goes after every ordered one
   split <id> --into <a>,<b>[,…]
   defer <id> --reason <text>
@@ -1177,7 +1183,7 @@ export function main(argv) {
       console.log(`${f.id}: ${f.title}\nfile: ${f.file}   risk: ${f.risk}   surfaces: ${f.surfaces.join(', ')}   owner verifies: ${f.ownerVerify ? 'yes' : 'no'}`);
       console.log(`depends on: ${f.dependsOn.join(', ') || 'nothing'}${f.specRefs ? `\nspec: ${f.specRefs.join(', ')}` : ''}`);
       console.log(`status: ${st.status}${describe(st) ? ` — ${describe(st)}` : ''}\n\nacceptance:`);
-      f.acceptance.forEach((a) => console.log(`  ${a.id}: ${a.text}\n      ${a.test}`));
+      f.acceptance.forEach((a) => console.log(`  ${a.id}: ${a.text}\n      ${a.test}${a.spec ? `\n      spec: ${a.spec.join(', ')}` : ''}`));
       if (st.record) {
         console.log(`\nrun record (.gloop/runs/${f.id}/): branch ${st.record.branch}, worktree ${st.record.worktree ? `${st.record.worktree}${fs.existsSync(st.record.worktree) ? '' : ' (removed)'}` : 'none'}`);
         (st.record.phases || []).forEach((p) => console.log(`  ${p.phase.padEnd(7)} ${p.startedAt} -> ${p.endedAt ? `${p.endedAt} ${p.outcome}` : 'NEVER ENDED'}${p.note ? `  (${p.note})` : ''}`));

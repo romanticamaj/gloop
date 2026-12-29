@@ -302,6 +302,7 @@ test('validate: every schema rule has its error', (t) => {
   repo.feature({ id: 'y', title: 'Y', dependsOn: ['x'], acceptance: [ok] });
   repo.feature({ id: 'z', title: 'Z', dependsOn: ['y'], acceptance: [ok] });
   repo.feature({ id: 'shape', title: '', risk: 'huge', surfaces: [], ownerVerify: 'yes', extra: 1, specRefs: ['docs/none.md#H'], acceptance: [ok] });
+  repo.feature({ id: 'claims', title: 'C', acceptance: [{ ...ok, spec: ['AUTH-1', 'LIST-12a'] }, { ...item('two', 'unit: y'), spec: ['auth-1'] }, { ...item('three', 'unit: z'), spec: [] }] });
   repo.write('features/twin.json', JSON.stringify({ schema: 'gloop.feature.v1', id: 'good', title: 'Twin', risk: 'low', dependsOn: [], surfaces: ['web'], ownerVerify: false, acceptance: [ok] }));
   repo.write('features/old.json', JSON.stringify({ id: 'old' }));
   repo.write('features/broken.json', '{');
@@ -324,6 +325,9 @@ test('validate: every schema rule has its error', (t) => {
   has(/\(shape\): "ownerVerify" must be true or false/);
   has(/\(shape\): unknown key "extra"/);
   has(/\(shape\): specRefs "docs\/none\.md#H": file not found/);
+  has(/\(claims\) acceptance\[1\]: "spec" must be a list of spec item ids/);
+  has(/\(claims\) acceptance\[2\]: "spec" must be a list of spec item ids/);
+  assert.ok(!errors.some((e) => /\(claims\) acceptance\[0\]/.test(e)), 'well-formed spec ids are accepted');
   has(/twin\.json \(good\): duplicate id, also in features\/good\.json/);
   has(/old\.json: "schema" must be "gloop\.feature\.v1"/);
   has(/broken\.json: does not parse/);
@@ -362,6 +366,10 @@ test('add, split and defer keep the manifests valid', (t) => {
   const f = JSON.parse(repo.read('features/f.json'));
   assert.deepEqual(f.acceptance, [{ id: 'one', text: 'The page loads | with a pipe', test: 'e2e: web/e2e/f.spec.ts' }]);
   assert.equal(f.ownerVerify, true);
+  r = repo.features(['add', 'f2', '--title', 'F2', '--surface', 'web', '--accept', 'one | unit: f2 | Signs in | with a pipe | AUTH-1, AUTH-2', '--accept', 'two | unit: f2b | Ends with words | not ids']);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(JSON.parse(repo.read('features/f2.json')).acceptance, [{ id: 'one', text: 'Signs in | with a pipe', test: 'unit: f2', spec: ['AUTH-1', 'AUTH-2'] }, { id: 'two', text: 'Ends with words | not ids', test: 'unit: f2b' }]);
+  assert.match(repo.features(['show', 'f2']).out, /spec: AUTH-1, AUTH-2/);
   r = repo.features(['add', 'g', '--title', 'G', '--surface', 'web', '--depends', 'ghost', '--accept', 'one | unit: g | G']);
   assert.equal(r.code, 1);
   assert.match(r.err, /depends on unknown feature "ghost"/);

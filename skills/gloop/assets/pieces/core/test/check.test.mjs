@@ -2,7 +2,7 @@
 // Scope: check.mjs with watch.sh and with-locks.sh in temp git repos; short stall times; no devices, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, rmdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { LOCKS, commitAll, count, git, node, project, put, readJson, setGates } from "./helpers.mjs";
 
@@ -160,6 +160,42 @@ test("--level fast leaves device gates out; a red fast gate stops device gates f
   assert.equal(r.code, 1);
   assert.equal(json(r).results.ui.status, "not-run");
   assert.equal(count(root, ".gloop/ui"), 0);
+});
+
+test("a gate marked last runs after every other gate, sees what they did in the run record, and does not run when one of them is red", () => {
+  const root = project();
+  // The last gate is listed first and is a fast gate: its place in the run comes from the mark alone.
+  setGates(root, { judge: { cmd: "cat \"$GLOOP_RUN\" > .gloop/seen.json", last: true }, unit: { cmd: "echo unit ran" }, ui: { cmd: "echo ui ran", level: "device" } });
+  let r = node(root, "check.mjs", ["--all", "--json"]);
+  assert.equal(r.code, 0, r.all);
+  const seen = readJson(root, ".gloop/seen.json");
+  assert.equal(seen.tree, json(r).tree);
+  assert.deepEqual(Object.keys(seen.gates), ["unit", "ui", "judge"]);
+  assert.equal(seen.gates.unit.status, "green");
+  assert.equal(seen.gates.ui.status, "green");
+  assert.equal(seen.gates.judge.status, "running");
+  assert.match(readFileSync(seen.gates.ui.log, "utf8"), /ui ran/);
+  assert.ok(seen.gates.unit.startedAt <= seen.gates.unit.endedAt);
+  assert.equal(readJson(root, `.gloop/stamps/${json(r).tree}.json`).gates.judge.ok, true);
+
+  setGates(root, { judge: { cmd: "echo run >> .gloop/judged", last: true }, unit: { cmd: "true" }, ui: { cmd: "exit 1", level: "device" } });
+  r = node(root, "check.mjs", ["--all", "--json"]);
+  assert.equal(r.code, 1);
+  assert.equal(json(r).results.judge.status, "not-run");
+  assert.match(json(r).results.judge.note, /ui is not green/);
+  assert.equal(count(root, ".gloop/judged"), 0);
+
+  // A red last gate is a red check, and it does not stop anything: everything else already ran.
+  setGates(root, { judge: { cmd: "exit 1", last: true }, unit: { cmd: "true" }, ui: { cmd: "echo run >> .gloop/ui", level: "device" } });
+  r = node(root, "check.mjs", ["--all", "--json"]);
+  assert.equal(r.code, 1);
+  assert.equal(json(r).results.judge.status, "red");
+  assert.equal(count(root, ".gloop/ui"), 1);
+
+  setGates(root, { judge: { cmd: "true", last: "yes" } });
+  r = node(root, "check.mjs", ["--all"]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /gate judge: last must be true or false/);
 });
 
 test("--gate runs only the named gates and adds them to the stamp of the same tree", () => {

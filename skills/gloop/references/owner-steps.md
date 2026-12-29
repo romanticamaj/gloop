@@ -30,6 +30,14 @@ agent's hands. Do these before the first release and do not let them slide:
 | `web-hosting-project`, `web-env` (web) | the hosting account | The agent has no login on the host: the site deploys from git. Production variables are scoped to Production only |
 | `ci-branch-protection` (ci) | the integration branch | Required status check on pull requests |
 
+**A private repository on GitHub's free plan cannot have branch protection or rulesets.** The verify command
+of `branch-protection` (and the settings page) then answers "Upgrade to GitHub Pro or make this repository
+public to enable this feature". Nothing has to be bought to continue. Tell the owner the three choices and
+let them pick: a paid plan; a public repository; or no remote boundary, written down as a decision in
+`docs/decisions.md` (then mark the step done with `setup.mjs done branch-protection --note "<the decision>"`).
+With the third choice the local guard and the permission prompt are all that stands between a mistake and
+the production branch, and `ci-branch-protection` cannot be set either.
+
 Everything else on this page is about order and permanence, not about security.
 
 ## Start these on day 0 even though nothing needs them yet (long lead time)

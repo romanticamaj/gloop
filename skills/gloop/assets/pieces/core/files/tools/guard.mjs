@@ -1375,23 +1375,33 @@ function main() {
       let before = "";
       try { before = readFileSync(file, "utf8"); } catch { /* a new file */ }
       let after = before;
-      const apply = (e) => { if (typeof e.old_string !== "string" || typeof e.new_string !== "string") return; after = e.replace_all ? after.split(e.old_string).join(e.new_string) : after.replace(e.old_string, () => e.new_string); };
+      // `missed`: the result of the edit is not known here. The text it replaces is not in the file as it is
+      // (the editing tool may still find it, by its own looser matching), a part of it is missing, or the
+      // agent's adapter could not apply the patch (`unreadable`). For the files below that is a refusal.
+      let missed = fileEdit.unreadable === true;
+      const apply = (e) => {
+        if (!e || typeof e.old_string !== "string" || typeof e.new_string !== "string" || !after.includes(e.old_string)) { missed = true; return; }
+        after = e.replace_all ? after.split(e.old_string).join(e.new_string) : after.replace(e.old_string, () => e.new_string);
+      };
       if (typeof fileEdit.content === "string") after = fileEdit.content;
       else if (Array.isArray(fileEdit.edits)) fileEdit.edits.forEach(apply);
       else apply(fileEdit);
-      return { before, after };
+      return { before, after, missed };
     };
+    const unknownEdit = `the hook cannot tell what this edit would change in ${fileTarget}: the text it replaces is not in the file as it is now, or the patch does not fit it. Parts of this file are the owner's to change, so an edit the hook cannot follow does not pass. Read the file again and repeat the edit with its exact current text.`;
     if (target && sameFile(decisionsFile, target)) {
       // docs/decisions.md is the agent's to write, except the lines that name the auto-release key: those are the
       // owner's standing ruling (or its revocation), and adding, changing or removing one is the owner's act.
-      const { before, after } = edited(decisionsFile);
+      const { before, after, missed } = edited(decisionsFile);
+      if (missed) stop(unknownEdit);
       if (JSON.stringify(rulingLines(before)) !== JSON.stringify(rulingLines(after))) stop(`this edit adds, changes or removes a line that names webAutoRelease in ${fileTarget}. That line is the owner's standing ruling for automatic website releases; the owner writes it by hand, in exactly this form: \`${RULING_FORM}\` (or \`… webAutoRelease: revoked\`). Every other line of the file can be edited.`);
       process.exit(0);
     }
     const policy = Object.keys(policyFiles).find((f) => sameFile(f, target));
     if (target && policy) {
       // Compare the policy keys only.
-      const { before, after } = edited(policy);
+      const { before, after, missed } = edited(policy);
+      if (missed) stop(unknownEdit);
       const parse = (text) => { try { const v = JSON.parse(text); return v && typeof v === "object" ? v : null; } catch { return null; } };
       const was = before.trim() ? parse(before) : {};
       const will = parse(after);

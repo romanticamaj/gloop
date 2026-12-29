@@ -104,6 +104,30 @@ test("backend only: installs in the documented order, the meta gate is green, an
   green(root, "backend only");
 });
 
+test("web with the spec piece: a spec item needs a test, and the website's own unit gate has to have run it", () => {
+  const { root } = install(["web"], ["spec"]);
+  green(root, "web + spec");
+  const gates = JSON.parse(readFileSync(join(root, "gates.json"), "utf8"));
+  assert.equal(gates.gates["spec-results"].last, true);
+  assert.ok(gates.always.includes("spec") && gates.always.includes("spec-results"));
+  writeFileSync(join(root, "docs", "spec", "home.md"), "# Home\n- **HOME-1** The greeting names the day.\n");
+  let r = tool(root, "check.mjs", "--gate", "spec");
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.all, /HOME-1 has no test/);
+  r = tool(root, "features.mjs", "add", "greeting", "--title", "Greeting", "--surface", "web", "--risk", "low", "--accept", "names-day | unit: web/test/unit/greeting.test.mjs :: the greeting names the day | The greeting names the day | HOME-1");
+  assert.equal(r.code, 0, r.all);
+  const body = (opts) => `// Protects: the greeting on the home page.\n// Scope: the pure function only.\nimport { test } from "node:test";\ntest("the greeting names the day", ${opts}() => {});\n`;
+  writeFileSync(join(root, "web", "test", "unit", "greeting.test.mjs"), body(""));
+  r = tool(root, "check.mjs", "--gate", "web-unit", "--gate", "spec", "--gate", "spec-results");
+  assert.equal(r.code, 0, r.all);
+  assert.match(readFileSync(join(root, ".gloop", "logs", "spec-results.log"), "utf8"), /spec-results: ok · 1 required test\(s\) ran and passed in web-unit/);
+  // The test is still there, so "it exists" stays true; the runner no longer runs it.
+  writeFileSync(join(root, "web", "test", "unit", "greeting.test.mjs"), body("{ skip: true }, "));
+  r = tool(root, "check.mjs", "--gate", "web-unit", "--gate", "spec", "--gate", "spec-results");
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.all, /skipped in web-unit; a skipped test proves nothing/);
+});
+
 test("ios and android: placeholders for the ids, fixture pulled in, the meta gate is green", { skip: mac ? false : "the ios piece installs on macOS only" }, () => {
   const { root, config } = install(["ios", "android"]);
   assert.deepEqual(Object.keys(config.pieces).sort(), ["android", "core", "features", "fixture", "ios"]);
@@ -116,7 +140,7 @@ test("ios and android: placeholders for the ids, fixture pulled in, the meta gat
 
 test("every piece together, release pieces included: each add exits 0, the meta gate is green, and the release scripts refuse without a go", { skip: mac ? false : "the ios, release-ios and nightly pieces install on macOS only" }, () => {
   const surfaces = ["ios", "android", "web", "backend"];
-  const later = ["fixture", "testdb", "ledger", "parity", "milestones", "release", "release-ios", "release-android", "ci", "nightly"];
+  const later = ["fixture", "testdb", "ledger", "parity", "spec", "milestones", "release", "release-ios", "release-android", "ci", "nightly"];
   assert.deepEqual([...new Set(["core", "features", ...surfaces, ...later])].sort(), ALL, "this test installs every shipped piece; add a new piece to the list");
   const { root, config } = install(surfaces, later);
   assert.deepEqual(Object.keys(config.pieces).sort(), ALL);

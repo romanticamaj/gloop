@@ -3,6 +3,22 @@
 Each piece also has its own version in its `piece.json`; `gloop.mjs upgrade` uses those to tell a project
 what moved.
 
+- New piece `spec`. Requirements are spec items with ids under `docs/spec/`; the gate `spec` is red while an
+  item has no test (an acceptance item names it under `spec`) and is not marked `(later)`. The gate
+  `spec-results` runs last in every check, reads what the test runners of that run reported (XCTest, Swift
+  Testing, `node --test`, Playwright, Android instrumentation, the database tests, JUnit XML) and is red when
+  a test named by an acceptance item, a learnings entry or a shared vector file was skipped or did not run.
+  Every `fix` commit adds an entry to `docs/learnings.md` (`spec.mjs learn`): symptom, cause, the kind of
+  mistake and the test, gate or rule that now stops that kind; or it carries `No-Learning-Reason:`.
+- Core 0.1.1: a gate may be marked `"last": true` (it runs after all others, only when they are green), and
+  `check.mjs` writes `.gloop/logs/run.json` and hands its path to every gate as `GLOOP_RUN`. The budget for
+  `AGENTS.md` in a new project is 170 lines (was 160); an existing project keeps its own
+  `agentsMd.maxLines` and raises it itself if every piece is installed.
+- The `branch-protection` owner step says that a private repository on GitHub's free plan cannot have branch
+  protection, and what the choices are.
+- Features 0.1.1: an acceptance item may list the spec items it proves (`"spec": ["AUTH-1"]`; a last part of
+  `--accept` in `features.mjs add`).
+
 ## 0.1.0
 
 First public version.

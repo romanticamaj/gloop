@@ -62,6 +62,11 @@ Per acceptance item:
 2. Implement until it passes. Commit: `feat: …`.
 3. `node tools/gloop/features.mjs result <id> <item-id> pass`
 
+With the `spec` piece, an item that lists spec ids (`features.mjs show <id>` prints them) is built from
+those items: read them in `docs/spec/` before writing the test, and take the cases from their text. If an
+item of the spec turns out to be wrong or silent, that is a scope change (`decisions.md`), not something to
+settle in the test.
+
 Every commit message has `Feature: <id>` in its trailer block (the last paragraph; other trailers such as
 a session's attribution lines may stand next to it). Expected values in tests come from outside the code under
 test (a published vector, the acceptance text, a separate generator), never from running the code and
@@ -70,8 +75,9 @@ pasting what it printed. No sleeps as synchronisation.
 Trailers a script reads, in a fix or a feature commit: `Feature: <id>` (the commit belongs to a feature that
 is not landed yet, or the owner asked for the fix on a landed one: it re-opens their look), `Stamp: <tree>`
 (the tree the gates were green on), `No-Test-Reason: <why>` (a `fix:` commit that touches no test),
-`Covers-Fix: <sha>` (the test for an earlier fix arrives in this commit), and `No-Parity-Reason: <why>` with
-the `parity` piece. For any other fix near a landed feature write `Refs: <id>`: it is for readers, no script
+`Covers-Fix: <sha>` (the test, or with the `spec` piece the learnings entry, for an earlier fix arrives in
+this commit), `No-Parity-Reason: <why>` with the `parity` piece, and `No-Learning-Reason: <why>` with the
+`spec` piece (a `fix:` commit that adds no entry to `docs/learnings.md`). For any other fix near a landed feature write `Refs: <id>`: it is for readers, no script
 reads it.
 
 Then, with everything committed:
@@ -81,6 +87,11 @@ node tools/gloop/check.mjs --changed --base <integration> --level heavy   # fast
 node tools/gloop/features.mjs gates <id> --ref feature-<id>               # must exit 0; it names any gate still missing
 node tools/gloop/features.mjs phase <id> build --end
 ```
+
+With the `spec` piece every such check ends with the gate `spec-results`: each test an acceptance item
+names must be among the tests the runners of that run reported as passed. Red there means the test did not
+run (skipped, not matched by the runner, missing from the project file), whatever `feature-status` says
+about it existing.
 
 `gates` lists what a review needs stamped on this exact tree: the non-device gates the change selects and
 the gate that holds each acceptance item's test. If it names a device gate (an item's test is a UI test),

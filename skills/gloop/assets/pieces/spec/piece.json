@@ -1,0 +1,39 @@
+{
+  "name": "spec",
+  "version": "0.1.0",
+  "summary": "A written spec whose every item is proven by a named test, a last gate that requires those tests to have actually run and passed, and a learnings log that every fix adds to: what kind of mistake it was and which test, gate or rule now stops that kind.",
+  "trigger": "the project has a written spec, or a bug came back that a test should have caught",
+  "requires": ["core", "features"],
+  "platform": "any",
+  "files": [
+    {"from": "files/spec.mjs", "to": "tools/gloop/spec.mjs", "kind": "engine"},
+    {"from": "files/docs/spec/README.md", "to": "docs/spec/README.md", "kind": "seed"},
+    {"from": "files/docs/learnings.md", "to": "docs/learnings.md", "kind": "seed"}
+  ],
+  "gates": {
+    "gates": {
+      "spec": {"cmd": "node tools/gloop/spec.mjs check", "level": "fast"},
+      "spec-results": {"cmd": "node tools/gloop/spec.mjs results", "level": "fast", "last": true}
+    },
+    "always": ["spec", "spec-results"]
+  },
+  "config": {
+    "spec": {
+      "dir": "docs/spec",
+      "learnings": "docs/learnings.md",
+      "vectors": ["shared/vectors"],
+      "results": {
+        "ios-unit": [".gloop/logs/ios-unit-*.log"],
+        "android-unit": ["apps/android/domain/build/test-results", "apps/android/app/build/test-results"],
+        "android-ui-phone": [".gloop/logs/android-ui-phone.instrument.log"],
+        "android-ui-tablet": [".gloop/logs/android-ui-tablet.instrument.log"]
+      }
+    }
+  },
+  "local": {"keys": []},
+  "agentsMd": "AGENTS.snippet.md",
+  "after": [
+    "node tools/gloop/spec.mjs list",
+    "node tools/gloop/check.mjs --gate spec"
+  ]
+}

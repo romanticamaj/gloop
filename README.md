@@ -120,6 +120,7 @@ Pieces are added when their trigger appears, not on day 0.
 | `backend` | the product has a backend | Supabase layout, migration rules, one function split into wiring and a tested handler |
 | `fixture` | a client talks to a backend | A local stand-in for the backend, with fault controls, for UI tests |
 | `parity` | the second app platform gets its first behaviour | A table pairing each behaviour's iOS test with its Android test, and a check that blocks one-sided fixes |
+| `spec` | the project has a written spec, or a bug came back that a test should have caught | Spec items with ids that each need a named test, a last gate that requires those tests to have actually run, and a learnings log every fix adds to |
 | `testdb` | the first migration file exists | Disposable Postgres on a Docker context for migration and row-level-security tests |
 | `ledger` | the first deploy is near | What is deployed against what the repo says, the deploy wrapper, production migration apply |
 | `release` | the first release is planned | Release plan, release check, go/no-go summary, the website release script, rollback |

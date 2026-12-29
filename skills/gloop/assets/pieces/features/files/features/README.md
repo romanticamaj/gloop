@@ -46,7 +46,7 @@ node tools/gloop/features.mjs validate          # after any edit in this folder
 | `dependsOn` | Ids that must be merged first. No cycles; every id must exist. |
 | `order` | Optional whole number: the owner's build order. `features.mjs next` picks the ready feature with the lowest one; features without it come last. `features.mjs add` gives the next free ten. Dependencies win over order. |
 | `surfaces` | Where it lands: `ios`, `android`, `web`, `backend`, `shared`, … At least one. |
-| `acceptance` | At least one item. Each has an `id`, a `text` and a `test`. |
+| `acceptance` | At least one item. Each has an `id`, a `text` and a `test`, and may have `spec`: the ids of the spec items it proves (`["AUTH-1"]`, see `docs/spec/README.md` when the `spec` piece is installed). |
 | `ownerVerify` | `true` when the owner must look at the result before it counts as done. |
 | `specRefs` | Optional. `"docs/spec.md#Heading"`; the file and heading must exist. |
 

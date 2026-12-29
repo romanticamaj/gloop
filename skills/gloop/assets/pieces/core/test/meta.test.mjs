@@ -52,7 +52,7 @@ broken("a shell script has non-ASCII right after a variable", (root) => put(root
 broken("a shell script does not parse", (root) => put(root, "scripts/bad.sh", "#!/usr/bin/env bash\nif true; then\n"), /every \*\.sh parses/);
 broken("a script hard-codes a port", (root) => put(root, "scripts/serve.mjs", "fetch(\"http://localhost:3000/health\");\n"), /hard-coded port/);
 broken("a script hard-codes a home directory", (root) => put(root, "scripts/paths.sh", `#!/usr/bin/env bash\nKEYS="/${"Users"}/someone/.keys"\n`), /home directory path/);
-broken("AGENTS.md is over its budget", (root) => appendFileSync(join(root, "AGENTS.md"), "\nfiller line\n".repeat(120)), /AGENTS\.md has \d+ lines; the budget is 160/);
+broken("AGENTS.md is over its budget", (root) => appendFileSync(join(root, "AGENTS.md"), "\nfiller line\n".repeat(120)), /AGENTS\.md has \d+ lines; the budget is 170/);
 broken("an AGENTS.md rule names nothing that enforces it", (root) => appendFileSync(join(root, "AGENTS.md"), "\n- Always be careful with the database.\n"), /add \[enforced: <script or test path>\] or \[unenforced YYYY-MM-DD\]/);
 broken("an AGENTS.md rule names an enforcing file that does not exist", (root) => appendFileSync(join(root, "AGENTS.md"), "\n- Parity is kept. [enforced: tools/gloop/parity.mjs]\n"), /enforcing file tools\/gloop\/parity\.mjs does not exist/);
 broken("gloop.local.json is no longer ignored", (root) => writeFileSync(join(root, ".gitignore"), readFileSync(join(root, ".gitignore"), "utf8").replace("gloop.local.json\n", "")), /gloop\.local\.json is ignored by git/);

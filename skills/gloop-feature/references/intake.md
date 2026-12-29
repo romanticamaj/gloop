@@ -19,6 +19,12 @@ about ten), approved by the owner **once**, before anything is built.
    sentence two people would judge the same way, each naming its test layer and the test that will prove it
    (`features/README.md` has the format). If you cannot name the test, you do not understand the item yet: ask.
    No spec document is required. When the project has one, add `specRefs`.
+   **With the `spec` piece** (`tools/gloop/spec.mjs` exists) the spec comes first: run
+   `node tools/gloop/spec.mjs list`. Every item it marks `NO TEST` ends up named by the acceptance item that
+   proves it (`"spec": ["AUTH-1"]` in the manifest; with `features.mjs add`, a last part of `--accept`:
+   `… | <text> | AUTH-1, AUTH-2`), or is marked `(later)` in the spec with the owner's agreement. A wish that
+   is in no spec item gets its item written first (`docs/spec/README.md`), then its feature. One spec item
+   may need several acceptance items; one acceptance item may prove several spec items.
 4. **Slice** by the rules below, set `dependsOn`, set `risk`, set `ownerVerify`, and set `order`: the
    owner's build order as a whole number (10, 20, 30 …; `features.mjs add` gives the next one by default,
    `--order <n>` sets it). `features.mjs next` takes the ready feature with the lowest `order`; a feature
@@ -43,8 +49,9 @@ about ten), approved by the owner **once**, before anything is built.
    ("Feature cut for <goal> approved by the owner, <date>" and anything they changed). Building starts
    after this commit, not before.
 
-Done when `features.mjs validate` prints `ok`, `features.mjs next` names the first feature, and the approval
-is in `docs/decisions.md`.
+Done when `features.mjs validate` prints `ok`, `features.mjs next` names the first feature, the approval is in
+`docs/decisions.md`, and, with the `spec` piece, `node tools/gloop/spec.mjs check` is green: no spec item is
+left without a test or a `(later)`.
 
 ## Sizing
 

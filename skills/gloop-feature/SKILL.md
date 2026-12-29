@@ -53,7 +53,7 @@ Never answer "where were we" from memory, an earlier summary, or your own readin
 | A bug, or a change that one acceptance item and one test can pin. No new manifest is needed | **Small loop** | below |
 | `features.mjs next` names a feature, and you are one session | **Feature loop** | below, detail in `references/feature-loop.md` |
 | A milestone manifest exists, more than one of its features is left, and the owner asked to run it or wants features built side by side | **Milestone run** | the project skill `gloop-milestone`, detail in `references/milestone-run.md` |
-| A goal, an idea, or a list with no manifests yet | **Intake first** | `references/intake.md` |
+| A goal, an idea, a list, or spec items without a test (`spec.mjs list` says `NO TEST`), with no manifests yet | **Intake first** | `references/intake.md` |
 
 If a "small" change turns out to need a second acceptance item, a contract or schema change, or work on a
 second surface that is not the same fix, stop and make it a feature (intake).
@@ -82,7 +82,7 @@ second surface that is not the same fix, stop and make it a feature (intake).
    ```
    `Feature: <id>` only when the fix belongs to a feature that is not landed yet, or the owner asked for it
    on a landed one. A `fix:` commit without a test needs `No-Test-Reason: <why>`; the other trailers
-   (`Covers-Fix:`, `No-Parity-Reason:`, `Refs:`) are in `references/feature-loop.md` §2.
+   (`Covers-Fix:`, `No-Parity-Reason:`, `No-Learning-Reason:`, `Refs:`) are in `references/feature-loop.md` §2.
 6. **Land** on the integration branch the way the project lands (a merge, or a pull request against it).
    Never on the production branch. Then `node tools/gloop/features.mjs status` shows no surprise.
 
@@ -138,7 +138,7 @@ what disagrees, and ask before repairing. More cases in `references/resume.md`.
 ## When a gate is red
 
 - Read the gate's log before doing anything. A real red is not rerun in the hope that it passes.
-- Red because of your change: fix it, test first.
+- Red because of your change: fix it, test first. With the `spec` piece every fix leaves a learnings entry, and its last gate has its own reds: `references/failures.md`.
 - Red for a reason outside your change (another feature, the machine, a flaky test): that is its own fix on
   the integration branch, by the small loop. Your feature waits.
 - The same gate red twice on one branch after a fix attempt: stop and report to the owner with the log lines.
@@ -182,8 +182,7 @@ gate; lowering a gate. Subagents never run `tools/gloop/go.mjs`; they return `bl
 
 ## Other skills in a gloop repository
 
-- TDD, debugging, review and brainstorming skills: yes, **inside a phase**; output goes into the run
-  directory or the commit.
+- TDD, debugging, review and brainstorming skills: yes, **inside a phase**; output goes into the run directory or the commit.
 - `flywheel`, `session-relay` and planning skills with their own state files (`progress.md`, `handoff.md`,
   `task_plan.md`): **no**. The meta-test fails on a tracked file of those names; an ignored one is not caught.
 - Skills that commit, push, merge or deploy on their own: **not for landing** (that is the land phase).
@@ -197,4 +196,5 @@ gate; lowering a gate. Subagents never run `tools/gloop/go.mjs`; they return `bl
 | `references/milestone-run.md` | several features, subagents, or the Workflow tool |
 | `references/resume.md` | the resume steps above did not settle it |
 | `references/decisions.md` | a scope change, a blocked decision, a red gate you want to argue with |
+| `references/failures.md` | before a `fix:` commit with the `spec` piece; `spec-results` is red; a bug came back |
 | `references/mechanisms.md` | you wonder why a step exists, or want to drop one |

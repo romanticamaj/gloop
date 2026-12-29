@@ -76,8 +76,8 @@ node <skill>/scripts/gloop.mjs add ios        # each surface the product has: io
   the placeholder `com.example.<slug without dashes>`. The owner steps `ios-bundle-id` and `android-package`
   stay open, and a release is blocked, until `gloop.mjs set bundleId=<id>` replaces it everywhere.
 - `add` pulls in what a piece requires and prints the commands that prove the piece works.
-- Do **not** install on day 0: `ledger`, `testdb`, `parity`, `milestones`, `release*`, `ci`, `nightly`. Each
-  has a trigger (table below). The Android unit tests pass without `parity`.
+- Do **not** install on day 0: `ledger`, `testdb`, `parity`, `milestones`, `release*`, `ci`, `nightly` (triggers
+  below; Android unit tests pass without `parity`). A written spec on day 0: `add spec` too, then `docs/spec/README.md`.
 - Read, for each installed surface, the first section of its reference and its "what was verified" section
   now, the rest when its trigger appears: `references/app.md`, `references/web.md`, `references/backend.md`.
 
@@ -105,9 +105,8 @@ Show the owner the pending list in order, with each step's lead time and whether
 (`references/owner-steps.md`: the order across pieces, which steps block day 0 or only the first release,
 which are the real security boundaries). When the owner says a step is done, run
 `node tools/gloop/setup.mjs pending <id> --verify` (that step's read-only check), then
-`node tools/gloop/setup.mjs done <id>`. You never do an owner step yourself. Writing a machine fact the
-owner told you is not one: `node <skill>/scripts/gloop.mjs set --local <key>=<value>` (it refuses
-`dockerHost`, which the owner edits by hand).
+`node tools/gloop/setup.mjs done <id>`. You never do an owner step yourself. Writing a machine fact the owner
+told you is not one: `node <skill>/scripts/gloop.mjs set --local <key>=<value>` (not `dockerHost`: the owner edits it).
 
 ### 7. Prove the local walking skeleton
 
@@ -141,6 +140,7 @@ Install a piece when its trigger is observable, not earlier (`node <skill>/scrip
 | `ios`, `android`, `web`, `backend` | day 0, for the surfaces the product has |
 | `fixture` | a client talks to a backend (the app pieces pull it in) |
 | `parity` | the second native platform gets its first user-visible behaviour |
+| `spec` | the project has a written spec (then on day 0), or a bug came back that a test should have caught |
 | `testdb` | the owner or a feature is about to write the first migration (install it before the migration file exists, so the migration is proven from an empty database) |
 | `ledger` | the first function, Worker or migration is about to be deployed |
 | `milestones` | more than about ten features, or more than one session working at a time |

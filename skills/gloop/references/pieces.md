@@ -153,6 +153,9 @@ All scripts reject unknown flags with exit 2. A gate or script that cannot find 
 - `cmd` runs as `bash -c` from the checkout root with `GLOOP_ROOT` and `GLOOP_GATE` set. A command that
   pipes its output is rejected (the pipe hides the exit code); put pipelines in a script with `pipefail`.
 - List device locks before `machine-heavy-build`.
+- `"last": true` marks a gate that judges what the other gates did (the `spec` piece's `spec-results`). It
+  runs after every other gate of the run, whatever its level and its place in the file, and only when all of
+  them are green; otherwise it is `not-run`.
 
 ### `check.mjs`
 
@@ -165,6 +168,9 @@ All scripts reject unknown flags with exit 2. A gate or script that cannot find 
 - Each gate runs as `with-locks.sh <locks> -- watch.sh … -- bash -c <cmd>`; output goes to
   `.gloop/logs/<gate>.log`, and the last 30 lines are printed when it is red.
 - Result per gate: `green`, `red`, `hang` (exit 124), `busy` (exit 75), `skipped` (platform), `not-run`.
+- `.gloop/logs/run.json` describes the run in progress: `{tree, startedAt, basis, level, gates: {name:
+  {status, level, log, startedAt, endedAt}}}`, rewritten when a gate starts and when it ends. Every gate gets
+  its path in `GLOOP_RUN`. A last gate reads it to find the logs of the gates that ran before it.
 - Exit 0 green and stamped, 1 red, 2 usage or `gates.json` error, 4 files changed during the run. Exit 4
   prints the files that changed (`changedDuringRun` in `--json`). The usual cause is build output in a
   directory git does not ignore: list such paths under your piece's `gitignore` key.
@@ -468,8 +474,13 @@ tool), runs `guard.mjs`, and answers in the agent's form: exit 2 with the reason
   variables agents set, such as `CODEX_THREAD_ID` and `GEMINI_CLI`), so the line cannot run there without a
   ticket either. The owner runs it in a terminal of their own.
 - **A Codex patch is judged file by file.** `apply_patch` carries one patch for several files; each file is
-  given to `guard.mjs` as a write of the text the file would have afterwards. A patch that does not fit the
-  file is judged as emptying it: harmless for an ordinary file, refused for a file the gate reads.
+  given to `guard.mjs` as a write of the text the file would have afterwards. Marker lines are read with the
+  blanks around them removed. A patch that names no file, or has a line that looks like a file marker and is
+  not exactly one (`*** update file:`, `***Update File:`), is refused: it could touch a file nobody checked.
+  A patch that does not fit a file as it is has an unknown result; that passes for an ordinary file and is
+  refused for `docs/decisions.md` and the files whose keys the consent gate reads. The same holds for an Edit
+  in any agent whose old text is not in the file exactly: the editing tool may still find it by looser
+  matching, so the hook refuses instead of assuming nothing changes.
 - **When it does not run.** Codex loads `.codex/hooks.json` only in a trusted project and skips a hook until
   the owner trusts it in `/hooks`. Gemini CLI runs project hooks only in a trusted folder. Until then nothing
   in the repository stops a direct deploy command in those agents; `go.mjs` still refuses a go.
@@ -496,7 +507,7 @@ that label.
 parses, writes `${var}` and never `$var` (single-quoted awk and perl programs are exempt; a line may opt out
 with `# lint:allow-bare-var`, except when a non-ASCII character follows the variable); no script contains a
 literal port or a home directory path (`lint:allow-literal` on the line opts out); `AGENTS.md` is within
-`config.agentsMd.maxLines` (160) and every bullet has its `[enforced: …]` or `[unenforced date]` tag with
+`config.agentsMd.maxLines` (170 in a new project) and every bullet has its `[enforced: …]` or `[unenforced date]` tag with
 existing paths; `gloop.local.json` is ignored; `gloop.config.json` holds no home path or IP address; the
 guard hook is wired and no guarded pattern was dropped; engine files match their recorded hashes; test files
 carry their header lines.
@@ -548,6 +559,9 @@ own script, declare it in `readOnly` and keep that form read-only; do not loosen
 | AGENTS.md budget and enforcement tags | Rules files growing until nobody reads them; rules with no check being skipped. |
 | Fix touches a test, test headers | The same bug fixed twice; tests whose purpose nobody can tell. |
 | Owner steps in `docs/setup.md` | Irreversible and long-lead owner tasks discovered by failure. |
+| Spec items with ids, each named by an acceptance item (`spec` piece) | A paragraph of the spec that no feature picked up and nobody noticed. |
+| Results gate that reads what the runners reported (`spec` piece) | A test that exists in the tree and is skipped, filtered out or missing from the project file, counted as proof. |
+| Learnings entry per fix, with the kind of mistake and its guard (`spec` piece) | One instance fixed and the same kind of bug back a week later, on the other platform or the next screen. |
 
 ## How to write a piece
 

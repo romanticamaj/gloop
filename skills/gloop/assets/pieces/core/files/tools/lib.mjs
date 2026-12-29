@@ -136,6 +136,7 @@ export function validateGates(doc) {
     if (!LEVELS.includes(g.level)) errors.push(`gate ${name}: level must be one of ${LEVELS.join(", ")}`);
     if (g.locks !== undefined && !(Array.isArray(g.locks) && g.locks.every((l) => /^[a-z0-9][a-z0-9-]*$/.test(l)))) errors.push(`gate ${name}: locks must be an array of lowercase names`);
     if (g.platform !== undefined && !["any", "macos"].includes(g.platform)) errors.push(`gate ${name}: platform must be "any" or "macos"`);
+    if (g.last !== undefined && typeof g.last !== "boolean") errors.push(`gate ${name}: last must be true or false`);
     for (const k of ["stallSec", "maxSec", "lockWaitSec"]) if (g[k] !== undefined && !(Number.isInteger(g[k]) && g[k] > 0)) errors.push(`gate ${name}: ${k} must be a positive integer`);
   }
   if (!Array.isArray(doc.paths)) errors.push("paths: must be an array");

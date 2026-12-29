@@ -22,18 +22,25 @@ const ROOT = join(HERE, "..", "..");
 const AGENTS = { codex: "Codex", gemini: "Gemini CLI" };
 
 // ── one file of a Codex patch: {path, kind: "add"|"update"|"delete", lines, moveTo} ────────────────────────
+// Marker lines are matched with the blanks around them removed, as the tool that applies the patch does.
+// `stray` on the result lists the lines that look like a marker and were not read as one: a patch with such a
+// line may touch a file this reader did not see, so the caller refuses it.
 export function patchFiles(patch) {
   const files = [];
+  const stray = [];
   let current = null;
   for (const line of String(patch).split("\n")) {
-    const head = /^\*\*\* (Add|Update|Delete) File: (.+?)\s*$/.exec(line);
-    if (head) { current = { path: head[2], kind: head[1].toLowerCase(), lines: [], moveTo: null }; files.push(current); continue; }
-    const move = /^\*\*\* Move to: (.+?)\s*$/.exec(line);
-    if (move && current) { current.moveTo = move[1]; continue; }
-    if (/^\*\*\* End Patch\s*$/.test(line)) { current = null; continue; }
-    if (/^\*\*\* Begin Patch\s*$/.test(line) || /^\*\*\* End of File\s*$/.test(line)) continue;
+    const mark = line.trim();
+    const head = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(mark);
+    if (head) { current = { path: head[2].trim(), kind: head[1].toLowerCase(), lines: [], moveTo: null }; files.push(current); continue; }
+    const move = /^\*\*\* Move to: (.+)$/.exec(mark);
+    if (move && current) { current.moveTo = move[1].trim(); continue; }
+    if (mark === "*** End Patch") { current = null; continue; }
+    if (mark === "*** Begin Patch" || mark === "*** End of File") continue;
+    if (/^\*{3}\s*(?:(?:add|update|delete)\s+file|move\s+to)\b/i.test(mark)) { stray.push(mark); continue; }
     if (current) current.lines.push(line);
   }
+  files.stray = stray;
   return files;
 }
 
@@ -83,17 +90,22 @@ export function translate(agent, call) {
     if (name === "Bash") return [{ ...base, tool_name: "Bash", tool_input: { command: commandLine(input.command) } }];
     if (name === "apply_patch" || name === "Edit" || name === "Write") {
       const text = typeof input.command === "string" ? input.command : typeof input.patch === "string" ? input.patch : typeof input.input === "string" ? input.input : "";
-      return patchFiles(text).flatMap((f) => {
+      const files = patchFiles(text);
+      // Nothing can be said about a patch whose files this reader cannot name, so it does not pass.
+      if (!files.length) return [{ blocked: "this patch names no file in a form the hook can read (`*** Add File: <path>`, `*** Update File: <path>`, `*** Delete File: <path>`), so nothing in it could be checked." }];
+      if (files.stray.length) return [{ blocked: `this patch has a line that looks like a file marker and is not one the hook can read: ${files.stray[0]}. Write the markers exactly (\`*** Update File: <path>\`), so every file the patch touches is checked.` }];
+      return files.flatMap((f) => {
         const target = resolve(cwd, f.path);
         let before = "";
         try { before = readFileSync(target, "utf8"); } catch { /* a new file */ }
         const after = patched(before, f);
-        // A patch this script cannot apply is judged as an edit that empties the file: harmless for an ordinary
-        // file, refused for a file whose content the consent gate reads.
+        // A patch this script cannot apply to the file as it is: its result is unknown. guard.mjs lets that
+        // pass for an ordinary file and refuses it for a file whose content the consent gate reads.
+        const unknown = after === null ? { unreadable: true } : {};
         const content = after === null ? "" : after;
-        if (!f.moveTo) return [{ ...base, tool_name: "Write", tool_input: { file_path: target, content } }];
+        if (!f.moveTo) return [{ ...base, tool_name: "Write", tool_input: { file_path: target, content, ...unknown } }];
         // A move takes the file away from its old path and writes it at the new one.
-        return [{ ...base, tool_name: "Write", tool_input: { file_path: target, content: "" } }, { ...base, tool_name: "Write", tool_input: { file_path: resolve(cwd, f.moveTo), content } }];
+        return [{ ...base, tool_name: "Write", tool_input: { file_path: target, content: "" } }, { ...base, tool_name: "Write", tool_input: { file_path: resolve(cwd, f.moveTo), content, ...unknown } }];
       });
     }
     if (name.startsWith("mcp__")) return [{ ...base, tool_name: name, tool_input: input }];
@@ -131,6 +143,7 @@ if (isMain) {
   let calls;
   try { calls = translate(agent, call); } catch (e) { process.stderr.write(`tools/gloop/agent-hook.mjs: ${e.message}\n`); process.exit(1); }
   for (const one of calls) {
+    if (one.blocked) { process.stderr.write(`Blocked by tools/gloop/agent-hook.mjs: ${one.blocked}\n`); process.exit(2); }
     const r = spawnSync(process.execPath, [join(HERE, "guard.mjs")], { input: JSON.stringify(one), encoding: "utf8", cwd: one.cwd, timeout: 30000 });
     if (r.status === 2) { process.stderr.write(r.stderr || "Blocked by tools/gloop/guard.mjs.\n"); process.exit(2); }
     if (r.status !== 0) { clearTickets(); process.stderr.write(`tools/gloop/agent-hook.mjs: guard.mjs did not finish (${r.error ? r.error.message : `exit ${r.status}`}).\n${r.stderr || ""}`); process.exit(1); }

@@ -74,6 +74,27 @@ test("Codex: a patch is judged file by file", () => {
   assert.equal(patch('*** Update File: gloop.config.json\n@@\n-  "no such line": 1,\n+  "x": 2,').code, 2, "a patch that does not fit a file the consent gate reads is refused");
   assert.equal(patch("*** Update File: docs/decisions.md\n@@\n+2026-01-01 webAutoRelease: approved").code, 2, "the owner's ruling line is the owner's to write");
   assert.equal(patch("*** Update File: docs/decisions.md\n@@\n+- 2026-01-01 we use Postgres").code, 0);
+  // A patch the hook cannot apply to the file as it is has an unknown result: refused where the owner's lines live.
+  const unknown = patch("*** Update File: docs/decisions.md\n@@\n-a line that is not in the file\n+2026-01-01 webAutoRelease: approved");
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.err, /the hook cannot tell what this edit would change/);
+  assert.equal(patch("*** Update File: AGENTS.md\n@@\n-a line that is not in the file\n+x").code, 0, "an ordinary file is not held to that");
+});
+
+test("Codex: a patch whose file markers the hook cannot read does not pass", () => {
+  // Markers are read with the blanks around them removed, as the patch tool reads them.
+  assert.equal(patch("  *** Update File: tools/gloop/guard.mjs\n@@\n-x\n+y").code, 2, "an indented marker still names its file");
+  assert.equal(patch("*** Update File: tools/gloop/guard.mjs   \n@@\n-x\n+y").code, 2);
+  assert.deepEqual(patchFiles("\t*** Add File: a.txt \n+one").map((f) => [f.kind, f.path]), [["add", "a.txt"]]);
+  for (const body of ["*** update file: tools/gloop/guard.mjs\n@@\n-x\n+y", "*** Add File: src/a.txt\n+one\n***Update File: tools/gloop/guard.mjs\n@@\n-x\n+y", "*** Add File: src/a.txt\n+one\n*** Move To: tools/gloop/guard.mjs"]) {
+    const r = patch(body);
+    assert.equal(r.code, 2, body);
+    assert.match(r.err, /looks like a file marker and is not one the hook can read|names no file in a form the hook can read/);
+  }
+  const none = patch("@@\n-x\n+y");
+  assert.equal(none.code, 2);
+  assert.match(none.err, /names no file in a form the hook can read/);
+  assert.deepEqual(patchFiles("*** Add File: a.txt\n+*** not a marker, a line of the file").stray, []);
 });
 
 test("the patch reader: files, kinds, moves and the text after the patch", () => {

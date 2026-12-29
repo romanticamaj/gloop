@@ -13,6 +13,9 @@
 // Exit: 0 all green (stamp written) · 1 a gate is red, hung or its lock is busy · 2 usage or gates.json error ·
 //       4 gates green but files changed during the run, so no stamp was written.
 // A red gate is never retried. A hang is killed and retried once by watch.sh. A gate whose tool is missing is red.
+// Order: fast gates, then the others, then gates marked `"last": true` in gates.json. A last gate judges what the
+// gates before it did, so it runs only when all of them are green, and it reads .gloop/logs/run.json (its path is
+// in GLOOP_RUN): the tree, and for every gate of this run its status, its log and when it started and ended.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -71,6 +74,9 @@ const logDir = join(root, ".gloop", "logs");
 mkdirSync(logDir, { recursive: true });
 const treeBefore = treeHash(root);
 const results = {};
+const runFile = join(logDir, "run.json");
+const run = { tree: treeBefore, startedAt: new Date().toISOString(), basis, level, gates: {} };
+const writeRun = () => writeFileSync(runFile, `${JSON.stringify(run, null, 2)}\n`);
 
 function runGate(name) {
   const gate = doc.gates[name];
@@ -82,8 +88,10 @@ function runGate(name) {
   cmd.push("--", "bash", "-c", gate.cmd);
   if (gate.locks && gate.locks.length) cmd = ["bash", join(HERE, "with-locks.sh"), "--wait", String(gate.lockWaitSec || 7200), ...gate.locks, "--", ...cmd];
   const started = Date.now();
+  run.gates[name] = { status: "running", level: gate.level, log, startedAt: new Date(started).toISOString() };
+  writeRun();
   // The gate's own exit code comes straight back through watch.sh and with-locks.sh; nothing is piped.
-  const env = { ...process.env, GLOOP_ROOT: root, GLOOP_GATE: name };
+  const env = { ...process.env, GLOOP_ROOT: root, GLOOP_GATE: name, GLOOP_RUN: runFile };
   delete env.NODE_TEST_CONTEXT;   // a gate that runs `node --test` must report its own result even when check runs inside a test
   const r = spawnSync(cmd[0], cmd.slice(1), { cwd: root, stdio: ["ignore", 2, 2], env });
   const code = r.status === null ? 1 : r.status;
@@ -95,13 +103,21 @@ function runGate(name) {
   return out;
 }
 
-const order = [...plan.gates.filter((g) => doc.gates[g.name].level === "fast"), ...plan.gates.filter((g) => doc.gates[g.name].level !== "fast")];
+const isLast = (g) => doc.gates[g.name].last === true;
+const first = plan.gates.filter((g) => !isLast(g));
+const order = [...first.filter((g) => doc.gates[g.name].level === "fast"), ...first.filter((g) => doc.gates[g.name].level !== "fast"), ...plan.gates.filter(isLast)];
+const notGreen = () => Object.entries(results).filter(([, r]) => !["green", "skipped"].includes(r.status)).map(([n]) => n);
 let fastRed = false;
+writeRun();
 for (const { name } of order) {
+  const last = doc.gates[name].last === true;
+  if (last && notGreen().length) { results[name] = { status: "not-run", note: `it judges the gates before it, and ${notGreen().join(", ")} is not green` }; continue; }
   if (fastRed && doc.gates[name].level !== "fast") { results[name] = { status: "not-run", note: "a fast gate is red" }; continue; }
   say(`▶ ${name}: ${doc.gates[name].cmd}`);
   const r = results[name] = runGate(name);
-  if (!["green", "skipped"].includes(r.status) && doc.gates[name].level === "fast") fastRed = true;
+  run.gates[name] = { ...run.gates[name], status: r.status, endedAt: r.at || new Date().toISOString() };
+  writeRun();
+  if (!["green", "skipped"].includes(r.status) && doc.gates[name].level === "fast" && !last) fastRed = true;
   const extra = [r.seconds !== undefined ? `${r.seconds}s` : "", r.hangs ? `hung ${r.hangs} time(s), killed and retried` : "", r.note || ""].filter(Boolean).join(" · ");
   say(`${r.status === "green" ? "✓" : r.status === "skipped" ? "–" : "✗"} ${name}: ${r.status.toUpperCase()}${r.code ? ` (exit ${r.code})` : ""}${extra ? ` · ${extra}` : ""}`);
   if (["red", "hang"].includes(r.status) && existsSync(r.log)) {

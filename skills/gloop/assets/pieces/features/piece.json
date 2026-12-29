@@ -1,6 +1,6 @@
 {
   "name": "features",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "summary": "Feature manifests with acceptance items that name tests, status derived from git, run records written at every phase boundary, a generated handoff, and a backlog.",
   "trigger": "day 0",
   "requires": ["core"],

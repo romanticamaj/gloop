@@ -37,3 +37,6 @@ incident the mechanism prevents; each was observed in a real long-running projec
 | Scope change = manifest + decision log in one commit | Acceptance text drifted to match what had been built |
 | Meta-tests in the `meta` gate | Conventions that are only written down are not followed for long |
 | Other state-keeping skills not initialised here | Two status stores in one repository disagree |
+| Spec items with ids, each named by an acceptance item (`spec` piece) | A paragraph of the spec no feature picked up; nobody noticed until a user did |
+| `spec-results`, the last gate: a named test must be in what the runners reported | A test file that was never added to the test target ran zero times and counted as proof for weeks; a report matched tests by a naming rule nobody followed and showed them as missing |
+| Learnings entry per fix, with the kind of mistake and its guard | A fix landed on one platform, with its test and its note there; the same bug was found on the other platform a week later |

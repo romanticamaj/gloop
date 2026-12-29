@@ -373,6 +373,18 @@ test("policy files: the gate's own files are never written, and an edit may not 
     assert.match(r.err, /consent gate/);
   }
   assert.equal(edit("Edit", { file_path: target, old_string: '"name": "Acme"', new_string: '"name": "Acme 2"' }).code, 0, "another key can be edited");
+  // An edit the hook cannot follow: the text it replaces is not in the file as it is (an editing tool may still
+  // find it by looser matching), or a part of the edit is missing. Its result is unknown, so it does not pass.
+  for (const [what, input] of [
+    ["text that is not in the file", { file_path: target, old_string: '"production":  "main"', new_string: '"production": "x"' }],
+    ["the second of several edits misses", { file_path: target, edits: [{ old_string: '"name": "Acme"', new_string: '"name": "Acme 2"' }, { old_string: "“production”: “main”", new_string: '"production": "x"' }] }],
+    ["an edit without its parts", { file_path: target, new_string: "x" }],
+    ["a patch the adapter could not apply", { file_path: target, content: "", unreadable: true }],
+  ]) {
+    const r = edit(input.content === undefined ? "Edit" : "Write", input);
+    assert.equal(r.code, 2, what);
+    assert.match(r.err, /the hook cannot tell what this edit would change/, what);
+  }
   assert.equal(edit("Write", { file_path: target, content: JSON.stringify({ ...JSON.parse(config), worktree: { afterNew: ["npm ci"] }, release: { track: "internal" } }) }).code, 0);
   const local = join(p, "gloop.local.json");
   assert.equal(edit("Write", { file_path: local, content: JSON.stringify({ dockerHost: "db.example.test" }) }).code, 2, "dockerHost exempts a database host");
@@ -1053,6 +1065,11 @@ test("a line that names webAutoRelease in docs/decisions.md is the owner's: an E
   const base = readFileSync(file, "utf8");
   const hook = (tool_name, tool_input) => run("node", [join(root, "tools", "gloop", "guard.mjs")], { cwd: root, env: ENV, input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name, cwd: root, tool_input }) });
   const approved = "- 2030-01-01 webAutoRelease: approved";
+  // An edit whose old text is not in the file as it is cannot be followed, so it is refused whatever it says.
+  const lost = hook("Edit", { file_path: file, old_string: "a heading that is not there", new_string: approved });
+  assert.equal(lost.code, 2);
+  assert.match(lost.err, /the hook cannot tell what this edit would change/);
+  assert.equal(hook("Write", { file_path: file, content: "", unreadable: true }).code, 2);
   // Adding the ruling, in any spelling and by any editing tool.
   for (const r of [hook("Write", { file_path: file, content: `${base}\n${approved}\n` }), hook("Write", { file_path: "docs/decisions.md", content: `${approved}\n` }), hook("Edit", { file_path: file, old_string: base.split("\n")[0], new_string: `${base.split("\n")[0]}\n${approved}` }),
     hook("MultiEdit", { file_path: file, edits: [{ old_string: base.split("\n")[0], new_string: `${base.split("\n")[0]}\n\nnote` }, { old_string: "note", new_string: "2030-01-01 WebAutoRelease: approved" }] }),

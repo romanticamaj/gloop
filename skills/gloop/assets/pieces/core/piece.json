@@ -1,6 +1,6 @@
 {
   "name": "core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "summary": "Check runner, stamps, watchdog, locks, consent gate and guard hook, doctor, worktree helper, commit checks, meta-tests, AGENTS.md skeleton (with CLAUDE.md and GEMINI.md pointing at it), setup state.",
   "trigger": "day 0 (installed by init)",
   "requires": [],
@@ -38,7 +38,7 @@
   },
   "config": {
     "branches": {"integration": "dev", "production": "main"},
-    "agentsMd": {"maxLines": 160},
+    "agentsMd": {"maxLines": 170},
     "doctor": {"minFreeGb": 15, "maxLoadPerCpu": 1.5},
     "worktree": {"link": [], "afterNew": [], "beforeRm": []}
   },
@@ -154,7 +154,7 @@
   ],
   "ownerSteps": [
     {"id": "git-remote", "text": "Create the remote repository, add it as `origin`, and make `{{INTEGRATION_BRANCH}}` its default branch.", "why": "Features land on {{INTEGRATION_BRANCH}}; `{{PRODUCTION_BRANCH}}` moves only at a release.", "leadTime": "minutes", "irreversible": false, "verify": "git remote get-url origin"},
-    {"id": "branch-protection", "text": "Protect `{{PRODUCTION_BRANCH}}` on the remote so that the login the agent uses on this machine cannot move it alone: require a pull request with one approval from a person, or restrict pushes to a separate release identity; no force pushes, and no bypass for administrators. If you are the only person and you want the agent to release with your own login, say so knowingly and record it in docs/decisions.md: then nothing on the remote stops a wrong push.", "why": "This is the real boundary for production. The local guard hook only catches accidents, and the agent can edit it.", "leadTime": "minutes", "irreversible": false, "verify": "gh api repos/{owner}/{repo}/branches/{{PRODUCTION_BRANCH}}/protection"},
+    {"id": "branch-protection", "text": "Protect `{{PRODUCTION_BRANCH}}` on the remote so that the login the agent uses on this machine cannot move it alone: require a pull request with one approval from a person, or restrict pushes to a separate release identity; no force pushes, and no bypass for administrators. If you are the only person and you want the agent to release with your own login, say so knowingly and record it in docs/decisions.md: then nothing on the remote stops a wrong push. On GitHub's free plan a private repository cannot have branch protection or rulesets at all (the verify command answers 'Upgrade to GitHub Pro or make this repository public'): no subscription is needed to go on, the choices are a paid plan, a public repository, or that same recorded decision.", "why": "This is the real boundary for production. The local guard hook only catches accidents, and the agent can edit it.", "leadTime": "minutes", "irreversible": false, "verify": "gh api repos/{owner}/{repo}/branches/{{PRODUCTION_BRANCH}}/protection"},
     {"id": "consent-prompts", "text": "Release only from a session where permission prompts are on. When an agent runs `node tools/gloop/go.mjs --go …` as a command, the guard hook and the ask rule in `.claude/settings.json` make the harness ask you first; answering that prompt is your consent, so read the command it shows. A go line inside a script file is never shown to you: go.mjs refuses it unless you run that script yourself in a terminal. In a session started with prompts bypassed there is no person in the loop: the hook refuses every go there. Do not deploy, upload or push to `{{PRODUCTION_BRANCH}}` from such a session by another route.", "why": "The text after --go is written by the agent; only the prompt is answered by you.", "leadTime": "minutes", "irreversible": false, "verify": null},
     {"id": "commit-email", "text": "Pin the commit e-mail for this repo to the account the hosting provider knows: git config --local user.email <address>.", "why": "Hosting providers silently refuse to deploy commits from an author they do not know.", "leadTime": "minutes", "irreversible": false, "verify": "git config --local user.email"}
   ],
