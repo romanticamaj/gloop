@@ -37,6 +37,7 @@ test("skills an installer put into the project are not the project's files: the 
   const plan = sh(root, "node tools/gloop/check.mjs --changed --plan");
   assert.equal(plan.code, 0, plan.all);
   assert.doesNotMatch(plan.all, /no path rule matches/);
+  assert.match(plan.all, /\.claude\/skills\/other\/run\.sh matches \.claude\/\*\*/, "a rule in gates.json still applies to an installed skill");
   // The same files anywhere else are the project's own, and no rule covers them.
   put(root, "vendor/other/scripts/serve.mjs", "export const x = 1;\n");
   assert.match(sh(root, "node tools/gloop/check.mjs --changed --plan").all, /no path rule matches vendor\/other/);

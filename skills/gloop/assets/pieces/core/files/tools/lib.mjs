@@ -159,9 +159,10 @@ export function planGates(doc, changed) {
   else {
     for (const g of doc.always) add(g, "always");
     for (const path of changed) {
-      if (isVendored(path)) continue;   // an installed skill is not the project's code: it selects no gate
       const rules = doc.paths.filter((r) => matchGlob(r.match, path));
-      if (!rules.length) unknown.push(path);
+      // A rule in gates.json always applies. Only where none does is an installed skill left out of "no rule
+      // matches, so run everything": it is not the project's code. The gates that always run still run.
+      if (!rules.length && !isVendored(path)) unknown.push(path);
       for (const r of rules) for (const g of r.gates) add(g, `${path} matches ${r.match}`);
     }
     if (unknown.length) for (const g of Object.keys(doc.gates)) add(g, `no path rule matches ${unknown[0]}${unknown.length > 1 ? ` (+${unknown.length - 1} more)` : ""}`);
@@ -174,7 +175,6 @@ export function planGates(doc, changed) {
 // True when every path is covered by a rule and no rule selects a gate (for example docs/** or ops/**).
 export function selectsNoGates(doc, paths) {
   return paths.every((p) => {
-    if (isVendored(p)) return true;
     const rules = doc.paths.filter((r) => matchGlob(r.match, p));
     return rules.length > 0 && rules.every((r) => r.gates.length === 0);
   });
